@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wikispeedia-analysis"
+version = "0.1.0"
+description = "Data understanding and validation for the WikiSpeedia dataset"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "matplotlib>=3.9",
+]
+
+[project.optional-dependencies]
+notebook = [
+    "jupyter>=1.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["wikispeedia*"]
