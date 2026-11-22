@@ -1,17 +1,10 @@
-from wikispeedia.graph import load_links_set
-from wikispeedia.io import iter_rows
-from wikispeedia.paths import combine_transition_stats, compute_transition_stats
+"""Validate recorded navigation transitions against the link graph."""
 
-FILES = ['paths_finished.tsv', 'paths_unfinished.tsv']
+from wikispeedia.validation import check_transitions
 
 
 def main() -> None:
-    links = load_links_set()
-    results = [
-        compute_transition_stats(iter_rows(filename), links, filename_key=filename)
-        for filename in FILES
-    ]
-    combined = combine_transition_stats(results)
+    combined = check_transitions()
 
     print("=== TRANSITION VALIDATION ===")
     for key, value in combined['stats'].items():

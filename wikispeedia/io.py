@@ -1,25 +1,46 @@
+"""Locate WikiSpeedia files and read comment-prefixed TSV data."""
+
+import csv
 from pathlib import Path
 from typing import Iterator, List, Set
-import csv
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+GRAPH_DIR = Path('data') / 'wikispeedia_paths-and-graph'
+TEXT_DIR = Path('data') / 'wikispeedia_articles_plaintext'
+
+Row = List[str]
+
+
+def get_repo_root() -> Path:
+    """Return the repository root, independent of the current directory."""
+    return PROJECT_ROOT
 
 
 def get_data_root(repo_root: Path | None = None) -> Path:
-    if repo_root is None:
-        repo_root = Path.cwd()
-    return repo_root / 'data' / 'wikispeedia_paths-and-graph'
+    """Return the directory containing the graph TSV files."""
+    return (repo_root or get_repo_root()) / GRAPH_DIR
 
 
 def get_text_root(repo_root: Path | None = None) -> Path:
-    if repo_root is None:
-        repo_root = Path.cwd()
-    return repo_root / 'data' / 'wikispeedia_articles_plaintext'
+    """Return the directory containing the plaintext article files."""
+    return (repo_root or get_repo_root()) / TEXT_DIR
 
 
-def iter_rows(filename: str | Path, data_root: Path | None = None) -> Iterator[List[str]]:
-    root = data_root if data_root is not None else get_data_root()
-    path = root / filename if not isinstance(filename, Path) else filename
-    with path.open(encoding='utf-8', newline='') as f:
-        reader = csv.reader(f, delimiter='\t')
+def _resolve_data_path(filename: str | Path, data_root: Path | None) -> Path:
+    path = Path(filename)
+    if path.is_absolute():
+        return path
+    return (data_root or get_data_root()) / path
+
+
+def iter_rows(
+    filename: str | Path,
+    data_root: Path | None = None,
+) -> Iterator[Row]:
+    """Yield data rows from a TSV file, skipping blanks and comment lines."""
+    path = _resolve_data_path(filename, data_root)
+    with path.open(encoding='utf-8', newline='') as file:
+        reader = csv.reader(file, delimiter='\t')
         for row in reader:
             if not row or row[0].startswith('#'):
                 continue
@@ -27,4 +48,5 @@ def iter_rows(filename: str | Path, data_root: Path | None = None) -> Iterator[L
 
 
 def load_articles(data_root: Path | None = None) -> Set[str]:
+    """Return the set of article identifiers listed in articles.tsv."""
     return {row[0] for row in iter_rows('articles.tsv', data_root)}

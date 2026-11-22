@@ -33,3 +33,20 @@ python scripts/relationship_check.py
 python scripts/check.py
 python scripts/hyperlink.py
 ```
+
+## Tests
+
+```powershell
+python -m unittest discover -s tests -t . -v
+```
+
+## Reusable modules
+
+Notebooks and scripts can import loading, parsing, and validation helpers from
+the installed package:
+
+```python
+from wikispeedia.io import iter_rows, load_articles
+from wikispeedia.paths import tokenize_path, compute_transition_stats
+from wikispeedia.validation import check_paths, check_transitions
+```

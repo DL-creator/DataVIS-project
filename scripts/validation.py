@@ -1,7 +1,9 @@
-from collections import Counter
+"""Report unknown unfinished targets and finished-path ratings."""
 
-from wikispeedia.io import iter_rows
-from wikispeedia.validation import check_unknown_unfinished_targets
+from wikispeedia.validation import (
+    check_unknown_unfinished_targets,
+    rating_distribution,
+)
 
 
 def main() -> None:
@@ -11,7 +13,7 @@ def main() -> None:
     for target, count in sorted(unknown_targets.items(), key=lambda item: -item[1]):
         print(repr(target), count)
 
-    ratings = Counter(row[4] for row in iter_rows('paths_finished.tsv') if len(row) > 4)
+    ratings = rating_distribution()
     print("\n=== RATING DISTRIBUTION ===")
     for rating, count in sorted(ratings.items()):
         print(rating, count)

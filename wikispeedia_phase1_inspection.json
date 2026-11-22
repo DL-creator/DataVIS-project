@@ -1,0 +1,141 @@
+{
+  "graph_files": {
+    "articles.tsv": {
+      "bytes": 69438,
+      "first_lines": [
+        "# The list of all articles.",
+        "# Article names are URL-encoded; e.g., in Java they can be decoded using java.net.URLDecoder.decode(articleName, \"UTF-8\").",
+        "# FORMAT:   article",
+        "#",
+        "# When publishing on this data set, please cite:",
+        "# (1) Robert West and Jure Leskovec:",
+        "#     Human Wayfinding in Information Networks.",
+        "#     21st International World Wide Web Conference (WWW), 2012.",
+        "# (2) Robert West, Joelle Pineau, and Doina Precup:",
+        "#     Wikispeedia: An Online Game for Inferring Semantic Distances between Concepts.",
+        "#     21st International Joint Conference on Artificial Intelligence (IJCAI), 2009.",
+        ""
+      ]
+    },
+    "categories.tsv": {
+      "bytes": 284433,
+      "first_lines": [
+        "# Hierarchical categories of all articles.",
+        "# Many articles have more than one category. Some articles have no category.",
+        "# Article names are URL-encoded; e.g., in Java they can be decoded using java.net.URLDecoder.decode(articleName, \"UTF-8\").",
+        "# FORMAT:   article   category",
+        "#",
+        "# When publishing on this data set, please cite:",
+        "# (1) Robert West and Jure Leskovec:",
+        "#     Human Wayfinding in Information Networks.",
+        "#     21st International World Wide Web Conference (WWW), 2012.",
+        "# (2) Robert West, Joelle Pineau, and Doina Precup:",
+        "#     Wikispeedia: An Online Game for Inferring Semantic Distances between Concepts.",
+        "#     21st International Joint Conference on Artificial Intelligence (IJCAI), 2009."
+      ]
+    },
+    "links.tsv": {
+      "bytes": 3107133,
+      "first_lines": [
+        "# The list of all links between articles.",
+        "# Article names are URL-encoded; e.g., in Java they can be decoded using java.net.URLDecoder.decode(articleName, \"UTF-8\").",
+        "# FORMAT:   linkSource   linkTarget",
+        "#",
+        "# When publishing on this data set, please cite:",
+        "# (1) Robert West and Jure Leskovec:",
+        "#     Human Wayfinding in Information Networks.",
+        "#     21st International World Wide Web Conference (WWW), 2012.",
+        "# (2) Robert West, Joelle Pineau, and Doina Precup:",
+        "#     Wikispeedia: An Online Game for Inferring Semantic Distances between Concepts.",
+        "#     21st International Joint Conference on Artificial Intelligence (IJCAI), 2009.",
+        ""
+      ]
+    },
+    "paths_finished.tsv": {
+      "bytes": 5596030,
+      "first_lines": [
+        "# Successful (i.e., finished) Wikispeedia paths.",
+        "# Article names are URL-encoded; e.g., in Java they can be decoded using java.net.URLDecoder.decode(articleName, \"UTF-8\").",
+        "# Articles in a path are separated by \";\".",
+        "# Back clicks are represented as \"<\".",
+        "# Ratings are optionally given by the user after finishing the game and range from 1 (\"easy\") to 5 (\"brutal\").",
+        "# Missing ratings are represented as \"NULL\".",
+        "# FORMAT:   hashedIpAddress   timestamp   durationInSec   path   rating",
+        "#",
+        "# When publishing on this data set, please cite:",
+        "# (1) Robert West and Jure Leskovec:",
+        "#     Human Wayfinding in Information Networks.",
+        "#     21st International World Wide Web Conference (WWW), 2012."
+      ]
+    },
+    "paths_unfinished.tsv": {
+      "bytes": 2694193,
+      "first_lines": [
+        "# Unsuccessful (i.e., unfinished) Wikispeedia paths.",
+        "# Article names are URL-encoded; e.g., in Java they can be decoded using java.net.URLDecoder.decode(articleName, \"UTF-8\").",
+        "# Articles in a path are separated by \";\".",
+        "# Back clicks are represented as \"<\".",
+        "# There are two types of quitting:",
+        "# (1) \"timeout\" means that no click was made for 30 minutes;",
+        "# (2) \"restart\" means that the user started a new game without finishing the current one.",
+        "# FORMAT:   hashedIpAddress   timestamp   durationInSec   path   target   type",
+        "#",
+        "# When publishing on this data set, please cite:",
+        "# (1) Robert West and Jure Leskovec:",
+        "#     Human Wayfinding in Information Networks."
+      ]
+    },
+    "shortest-path-distance-matrix.txt": {
+      "bytes": 21202470,
+      "first_lines": [
+        "# The shortest-path distances between all pairs of articles, computed using the Floyd-Warshall algorithm.",
+        "# FORMAT:",
+        "# One row per article (the \"source\" of the shortest paths), in the same order as in articles.tsv.",
+        "# Each row contains the distances from the source to all articles (the \"targets\" of the shortest paths),",
+        "# again in the order of articles.tsv.",
+        "# The shortest-path distance is represented as a single digit, with no separators between values. This",
+        "# is possible because the longest shortest path happens to be of length 9.",
+        "# An underscore (\"_\") is used to indicate that the target cannot be reached from the source.",
+        "#",
+        "# When publishing on this data set, please cite:",
+        "# (1) Robert West and Jure Leskovec:",
+        "#     Human Wayfinding in Information Networks."
+      ]
+    }
+  },
+  "plaintext": {
+    "file_count": 4604,
+    "sample_files": [
+      {
+        "filename": "%C3%81ed%C3%A1n_mac_Gabr%C3%A1in.txt",
+        "bytes": 11823,
+        "first_lines": [
+          "   #copyright",
+          "",
+          "Áedán mac Gabráin",
+          ""
+        ]
+      },
+      {
+        "filename": "%C3%85land.txt",
+        "bytes": 17365,
+        "first_lines": [
+          "   #copyright",
+          "",
+          "Åland",
+          ""
+        ]
+      },
+      {
+        "filename": "%C3%89douard_Manet.txt",
+        "bytes": 19055,
+        "first_lines": [
+          "   #copyright",
+          "",
+          "Édouard Manet",
+          ""
+        ]
+      }
+    ]
+  }
+}
