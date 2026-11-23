@@ -1,9 +1,3 @@
-"""Inspect extracted WikiSpeedia files without modifying them.
-
-Run from the project root: python scripts/inspect_data.py
-Or supply the data directory: python scripts/inspect_data.py data
-"""
-
 import argparse
 import json
 from pathlib import Path
