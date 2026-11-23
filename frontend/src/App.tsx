@@ -204,7 +204,7 @@ export default function App() {
     <div className="app-shell">
       <header className="top-bar">
         <div className="brand">
-          <h1>Lost in Wikipedia</h1>
+          <h1>Wikispeedia</h1>
           <p className="brand-subtitle">
             Inspect routes, compare sessions, and discover statistical patterns.
           </p>
@@ -243,7 +243,7 @@ export default function App() {
         ) : null}
 
         {!data && !loadError ? (
-          <p className="empty-state">Loading Lost in Wikipedia data…</p>
+          <p className="empty-state">Loading Lost in Wikispeedia data…</p>
         ) : null}
 
         {data ? (
@@ -283,12 +283,7 @@ export default function App() {
           ) : (
             <PatternsPage
               options={options}
-              selection={selection}
-              pairCount={currentPairCount}
-              records={currentRecords}
-              suggestions={suggestions}
-              onChangePair={changePair}
-              onNavigate={navigate}
+              records={data.records}
             />
           )
         ) : null}

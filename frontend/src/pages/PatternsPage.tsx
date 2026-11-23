@@ -1,85 +1,151 @@
-import { PairSelector } from '../components/PairSelector'
-import { SuggestedPairs } from '../components/SuggestedPairs'
+import { useMemo, useState } from 'react'
+import { ArticleSelect } from '../components/ArticleSelect'
+import { PatternsHeatmap } from '../components/PatternsHeatmap'
+import {
+  PATTERN_RELATIONSHIPS,
+  buildPatternHeatmap,
+  filterPatternRecords,
+  relationshipOption,
+} from '../lib/patterns'
 import type {
-  AppPage,
-  ArticleOption,
-  PairCount,
-  SelectionState,
-  SessionRecord,
-  SuggestedPair,
-} from '../types'
+  PatternOutcome,
+  PatternRelationship,
+  PatternValueMode,
+} from '../lib/patterns'
+import type { ArticleOption, SessionRecord } from '../types'
 
 interface PatternsPageProps {
   options: ArticleOption[]
-  selection: SelectionState
-  pairCount: PairCount | null
   records: SessionRecord[]
-  suggestions: SuggestedPair[]
-  onChangePair: (startId: number | null, targetId: number | null) => void
-  onNavigate: (page: AppPage) => void
 }
 
-const PLACEHOLDER_BINS = ['0', '1', '2', '3+']
-const PLACEHOLDER_STEPS = ['1–3', '4–6', '7–10', '11+']
+const DEFAULT_RELATIONSHIP: PatternRelationship = 'steps-back'
 
-export function PatternsPage({
-  options,
-  selection,
-  pairCount,
-  records,
-  suggestions,
-  onChangePair,
-  onNavigate,
-}: PatternsPageProps) {
+function articleLabel(options: ArticleOption[], articleId: number): string {
+  return options[articleId]?.label ?? `Article ${articleId}`
+}
+
+export function PatternsPage({ options, records }: PatternsPageProps) {
+  const [relationship, setRelationship] = useState<PatternRelationship>(DEFAULT_RELATIONSHIP)
+  const [outcome, setOutcome] = useState<PatternOutcome>('all')
+  const [mode, setMode] = useState<PatternValueMode>('count')
+  const [startId, setStartId] = useState<number | null>(null)
+  const [targetId, setTargetId] = useState<number | null>(null)
+
+  const sourceRecords = useMemo(
+    () => filterPatternRecords(records, 'all', startId, targetId),
+    [records, startId, targetId],
+  )
+  const heatmap = useMemo(
+    () => buildPatternHeatmap(sourceRecords, relationship, outcome),
+    [sourceRecords, relationship, outcome],
+  )
+  const activeOption = relationshipOption(relationship)
+  const outcomeCount = filterPatternRecords(sourceRecords, outcome).length
+
+  function resetControls() {
+    setRelationship(DEFAULT_RELATIONSHIP)
+    setOutcome('all')
+    setMode('count')
+    setStartId(null)
+    setTargetId(null)
+  }
+
   return (
     <div className="page-layout patterns-layout">
-      <section className="page-intro">
-        <p className="eyebrow">Patterns</p>
-        <h1>Discover statistical relationships</h1>
-        <p>
-          Heatmap foundation for navigation steps versus back clicks, with reusable pair and
-          session state shared with Explore and Compare.
-        </p>
-      </section>
-
       <div className="patterns-dashboard">
-        <aside className="patterns-sidebar" aria-label="Patterns inputs">
-          <PairSelector
-            options={options}
-            selection={selection}
-            pairCount={pairCount}
-            onChange={onChangePair}
-          />
-          <SuggestedPairs
-            suggestions={suggestions}
-            selection={selection}
-            onSelect={onChangePair}
-          />
-          <section className="panel pair-summary" aria-labelledby="patterns-input-title">
+        <aside className="patterns-sidebar" aria-label="Patterns controls">
+          <section className="panel patterns-controls" aria-labelledby="patterns-controls-title">
             <div className="panel-heading">
               <div>
-                <p className="eyebrow">Carried state</p>
-                <h2 id="patterns-input-title">Available sessions</h2>
+                <p className="eyebrow">Heatmap controls</p>
+                <h2 id="patterns-controls-title">Explore relationships</h2>
               </div>
-              <span className="badge">Same pair</span>
+              <button type="button" className="text-button" onClick={resetControls}>
+                Reset all
+              </button>
             </div>
-            <dl className="summary-list">
+            <label className="field">
+              <span>Relationship</span>
+              <select
+                value={relationship}
+                onChange={(event) => setRelationship(event.target.value as PatternRelationship)}
+              >
+                {PATTERN_RELATIONSHIPS.map((option) => (
+                  <option key={option.key} value={option.key}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Outcome</span>
+              <select
+                value={outcome}
+                onChange={(event) => setOutcome(event.target.value as PatternOutcome)}
+              >
+                <option value="all">All</option>
+                <option value="finished">Finished</option>
+                <option value="unfinished">Unfinished</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Values</span>
+              <select value={mode} onChange={(event) => setMode(event.target.value as PatternValueMode)}>
+                <option value="count">Session count</option>
+                <option value="rowPercent">Row-normalized percentage</option>
+              </select>
+            </label>
+            <ArticleSelect
+              label="Start article (optional)"
+              options={options}
+              value={startId}
+              placeholder="Any start article"
+              hint="Leave empty to include every start article"
+              onChange={setStartId}
+            />
+            <ArticleSelect
+              label="Target article (optional)"
+              options={options}
+              value={targetId}
+              placeholder="Any target article"
+              hint="Leave empty to include every target article"
+              onChange={setTargetId}
+            />
+            <div className="pattern-active-filters" aria-label="Active filters">
+              <span className="pattern-active-chip">Sessions · All</span>
+              <span className="pattern-active-chip">{activeOption.label}</span>
+              <span className="pattern-active-chip">Outcome · {outcome}</span>
+              <span className="pattern-active-chip">Values · {mode === 'count' ? 'Count' : 'Row %'}</span>
+              {startId !== null ? (
+                <span className="pattern-active-chip" title={articleLabel(options, startId)}>
+                  Start · {articleLabel(options, startId)}
+                </span>
+              ) : null}
+              {targetId !== null ? (
+                <span className="pattern-active-chip" title={articleLabel(options, targetId)}>
+                  Target · {articleLabel(options, targetId)}
+                </span>
+              ) : null}
+            </div>
+            <dl className="summary-list pattern-data-summary">
               <div>
-                <dt>Detailed records</dt>
-                <dd>{records.length.toLocaleString()}</dd>
+                <dt>Matching sessions</dt>
+                <dd>{outcomeCount.toLocaleString()}</dd>
               </div>
               <div>
-                <dt>Primary session</dt>
-                <dd>{selection.primarySessionId ?? '—'}</dd>
+                <dt>Plotted sessions</dt>
+                <dd>{heatmap.validCount.toLocaleString()}</dd>
               </div>
               <div>
-                <dt>Comparison session</dt>
-                <dd>{selection.comparisonSessionId ?? '—'}</dd>
+                <dt>Excluded as invalid</dt>
+                <dd>{heatmap.invalidCount.toLocaleString()}</dd>
+              </div>
+              <div>
+                <dt>Exact cells</dt>
+                <dd>{heatmap.cells.length.toLocaleString()}</dd>
               </div>
             </dl>
-            <button type="button" className="secondary-button" onClick={() => onNavigate('explore')}>
-              Back to Explore
-            </button>
           </section>
         </aside>
 
@@ -87,55 +153,12 @@ export function PatternsPage({
           <section className="panel patterns-heatmap" aria-labelledby="patterns-heatmap-title">
             <div className="panel-heading">
               <div>
-                <p className="eyebrow">Heatmap · foundation</p>
-                <h2 id="patterns-heatmap-title">Navigation steps × back clicks</h2>
+                <p className="eyebrow">Patterns · heatmap</p>
+                <h2 id="patterns-heatmap-title">{activeOption.label}</h2>
               </div>
-              <span className="badge">Iteration 5</span>
+              <span className="badge">{heatmap.validCount.toLocaleString()} sessions</span>
             </div>
-            <p className="panel-description">
-              This reserved workspace will use labelled bins, a sequential colour scale, and a
-              count/frequency switch. Cell selection will reveal the underlying sessions.
-            </p>
-            <div className="placeholder-heatmap" role="img" aria-label="Heatmap placeholder">
-              <div className="placeholder-heatmap-corner" />
-              {PLACEHOLDER_BINS.map((bin) => (
-                <div className="placeholder-heatmap-col" key={bin}>{bin} back clicks</div>
-              ))}
-              {PLACEHOLDER_STEPS.map((row) => (
-                <div className="placeholder-heatmap-row" key={row}>
-                  <span>{row} steps</span>
-                  {PLACEHOLDER_BINS.map((bin) => (
-                    <span className="placeholder-heatmap-cell" key={bin}>—</span>
-                  ))}
-                </div>
-              ))}
-            </div>
-            <p className="footnote">
-              Missing values, invalid sessions, unequal group sizes, and differing session lengths
-              will be handled explicitly before comparisons are displayed.
-            </p>
-          </section>
-
-          <section className="panel workspace-placeholder" aria-labelledby="patterns-handoff-title">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Cross-page handoff</p>
-                <h2 id="patterns-handoff-title">Send selected sessions</h2>
-              </div>
-              <span className="badge">Planned</span>
-            </div>
-            <p>
-              Heatmap cell selection will populate a session list. From there, one action will send
-              a session to Explore for route context or to Compare for paired inspection.
-            </p>
-            <div className="heading-actions">
-              <button type="button" className="secondary-button" disabled>
-                Send to Explore
-              </button>
-              <button type="button" className="secondary-button" disabled>
-                Send to Compare
-              </button>
-            </div>
+            <PatternsHeatmap heatmap={heatmap} mode={mode} />
           </section>
         </div>
       </div>

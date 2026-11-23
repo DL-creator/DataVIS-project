@@ -44,8 +44,8 @@ const HEADER_HEIGHT = 46
 const NODE_WIDTH = 120
 const NODE_HEIGHT = 34
 const DARKNESS_LEVELS = 6
-const DARKNESS_MIN_OPACITY = 0.08
-const DARKNESS_MAX_OPACITY = 0.3
+const DARKNESS_MIN_OPACITY = 0.01
+const DARKNESS_MAX_OPACITY = 0.5
 const DARKNESS_STEP = (DARKNESS_MAX_OPACITY - DARKNESS_MIN_OPACITY) / (DARKNESS_LEVELS - 1)
 const EDGE_MIN_WIDTH = 1.4
 const EDGE_MAX_WIDTH = 5
@@ -79,15 +79,6 @@ function linkPath(link: StepLinkStats, positions: Map<string, Position>): string
   const startY = source.y + source.height / 2
   const endX = target.x
   const endY = target.y + target.height / 2
-  if (link.kind === 'back') {
-    const lift = 28 + Math.min(50, Math.abs(startY - endY) * 0.25)
-    return [
-      `M ${startX.toFixed(1)} ${startY.toFixed(1)}`,
-      `C ${(startX + 26).toFixed(1)} ${(startY - lift).toFixed(1)}`,
-      `${(endX - 26).toFixed(1)} ${(endY - lift).toFixed(1)}`,
-      `${endX.toFixed(1)} ${endY.toFixed(1)}`,
-    ].join(' ')
-  }
   return `M ${startX.toFixed(1)} ${startY.toFixed(1)} L ${endX.toFixed(1)} ${endY.toFixed(1)}`
 }
 
@@ -103,7 +94,10 @@ function fitTransform(layout: { width: number; height: number }, width: number, 
 
 function initialTransform(layout: { width: number; height: number }, width: number, height: number): ZoomTransform {
   const fitted = fitTransform(layout, width, height)
-  const scale = Math.max(0.75, fitted.k)
+  if (fitted.k === zoomIdentity.k) {
+    return fitted
+  }
+  const scale = Math.min(1.25, fitted.k * 1.3)
   return zoomIdentity
     .translate(width / 2 - (layout.width * scale) / 2, height / 2 - (layout.height * scale) / 2)
     .scale(scale)
@@ -129,6 +123,7 @@ export function ExploreStepDiagram({
   const [highlightedSessionId, setHighlightedSessionId] = useState<string | null>(primarySessionId)
   const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(null)
   const [selectedLinkKey, setSelectedLinkKey] = useState<string | null>(null)
+  const [isSessionListOpen, setIsSessionListOpen] = useState(false)
   const [hoveredNode, setHoveredNode] = useState<StepNodeStats | null>(null)
   const [hoveredLink, setHoveredLink] = useState<StepLinkStats | null>(null)
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
@@ -231,6 +226,7 @@ export function ExploreStepDiagram({
   useEffect(() => {
     setSelectedNodeKey(null)
     setSelectedLinkKey(null)
+    setIsSessionListOpen(false)
     setHoveredNode(null)
     setHoveredLink(null)
     setTooltip(null)
@@ -320,6 +316,7 @@ export function ExploreStepDiagram({
     setHighlightedSessionId(null)
     setSelectedNodeKey(null)
     setSelectedLinkKey(null)
+    setIsSessionListOpen(false)
     onFocusArticle(null)
     onClearSelection()
   }
@@ -353,42 +350,48 @@ export function ExploreStepDiagram({
 
   return (
     <section className="panel graph-panel" aria-label="Step-aligned navigation diagram">
-      <div className="panel-heading graph-heading">
-        <div className="step-diagram-toolbar" aria-label="Diagram controls">
-          <button type="button" className="secondary-button" onClick={() => zoomBy(1.3)} aria-label="Zoom in">+</button>
-          <button type="button" className="secondary-button" onClick={() => zoomBy(1 / 1.3)} aria-label="Zoom out">−</button>
-          <button type="button" className="secondary-button" onClick={fitView}>Fit</button>
-          <button type="button" className="secondary-button" onClick={resetView}>Reset</button>
-          <button type="button" className="text-button" onClick={clearSelection}>Clear</button>
+      <div className="graph-topbar">
+        <div className="graph-legend" aria-label="Diagram legend">
+          <div className="legend-row">
+            <span><i className="legend-line legend-forward" /> Forward transition</span>
+            <span><i className="legend-line legend-revisit" /> Revisit transition</span>
+            <span><i className="legend-line legend-back" /> Browser back click</span>
+            <span><i className="legend-line legend-highlight" /> Highlighted path</span>
+          </div>
+          <div className="legend-row">
+            <span><i className="legend-dot legend-start" /> Start</span>
+            <span><i className="legend-dot legend-target" /> Target</span>
+            <span><i className="legend-dot legend-revisit-node" /> Revisit</span>
+            <span><i className="legend-dot legend-back-node" /> Backtrack</span>
+            <span className="legend-edge-scale" aria-label="Edge thickness by distinct sessions">
+              <span className="legend-scale-title">Edge sessions</span>
+              <i className="legend-edge-thin" />
+              <i className="legend-edge-thick" />
+              <small>{maxLinkSessions}</small>
+            </span>
+            <span className="legend-scale" aria-label={`Node color by distinct sessions, 1 to ${maxNodeSessions}`}>
+              <span className="legend-scale-title">Sessions at node</span>
+              <small>1</small>
+              <i
+                className="legend-gradient"
+                style={{
+                  background: `linear-gradient(to right, rgba(43, 108, 176, ${DARKNESS_MIN_OPACITY}), rgba(43, 108, 176, ${DARKNESS_MAX_OPACITY}))`,
+                }}
+              />
+              <small>{maxNodeSessions}</small>
+            </span>
+          </div>
         </div>
-      </div>
 
-      <div className="graph-legend" aria-label="Diagram legend">
-        <span><i className="legend-line legend-forward" /> Forward transition</span>
-        <span><i className="legend-line legend-revisit" /> Revisit transition</span>
-        <span><i className="legend-line legend-back" /> Browser back click</span>
-        <span><i className="legend-line legend-highlight" /> Highlighted path</span>
-        <span><i className="legend-dot legend-start" /> Start</span>
-        <span><i className="legend-dot legend-target" /> Target</span>
-        <span><i className="legend-dot legend-revisit-node" /> Revisit</span>
-        <span><i className="legend-dot legend-back-node" /> Backtrack</span>
-        <span className="legend-edge-scale" aria-label="Edge thickness by distinct sessions">
-          <span className="legend-scale-title">Edge sessions</span>
-          <i className="legend-edge-thin" />
-          <i className="legend-edge-thick" />
-          <small>{maxLinkSessions}</small>
-        </span>
-        <span className="legend-scale" aria-label={`Node color by distinct sessions, 1 to ${maxNodeSessions}`}>
-          <span className="legend-scale-title">Sessions at node</span>
-          <i
-            className="legend-gradient"
-            style={{
-              background: `linear-gradient(to right, rgba(43, 108, 176, ${DARKNESS_MIN_OPACITY}), rgba(43, 108, 176, ${DARKNESS_MAX_OPACITY}))`,
-            }}
-          />
-          <small>1</small>
-          <small>{maxNodeSessions}</small>
-        </span>
+        <div className="panel-heading graph-heading">
+          <div className="step-diagram-toolbar" aria-label="Diagram controls">
+            <button type="button" className="secondary-button" onClick={() => zoomBy(1.3)} aria-label="Zoom in">+</button>
+            <button type="button" className="secondary-button" onClick={() => zoomBy(1 / 1.3)} aria-label="Zoom out">−</button>
+            <button type="button" className="secondary-button" onClick={fitView}>Fit</button>
+            <button type="button" className="secondary-button" onClick={resetView}>Reset</button>
+            <button type="button" className="text-button" onClick={clearSelection}>Clear</button>
+          </div>
+        </div>
       </div>
 
       <div className="step-diagram-canvas" ref={containerRef}>
@@ -479,6 +482,7 @@ export function ExploreStepDiagram({
                       event.stopPropagation()
                       setSelectedLinkKey(link.key)
                       setSelectedNodeKey(null)
+                      setIsSessionListOpen(false)
                       if (link.sessionIds[0]) {
                         selectSession(link.sessionIds[0])
                       }
@@ -521,6 +525,7 @@ export function ExploreStepDiagram({
                     event.stopPropagation()
                     setSelectedNodeKey(node.key)
                     setSelectedLinkKey(null)
+                    setIsSessionListOpen(false)
                     onFocusArticle(focusedArticleId === node.articleId ? null : node.articleId)
                   }}
                   onMouseMove={(event) => {
@@ -584,7 +589,7 @@ export function ExploreStepDiagram({
       </div>
 
       {inspectedSessionIds.length > 0 ? (
-        <div className="step-session-inspector">
+        <div className={`step-session-inspector${isSessionListOpen ? '' : ' is-collapsed'}`}>
           <div className="step-session-inspector-heading">
             <strong>
               {inspectedNode
@@ -592,19 +597,30 @@ export function ExploreStepDiagram({
                 : `Sessions on ${articleLabel(options, inspectedLink!.fromArticleId)} → ${articleLabel(options, inspectedLink!.toArticleId)}`}
             </strong>
             <span>{inspectedSessionIds.length.toLocaleString()} session IDs</span>
+            <button
+              type="button"
+              className="text-button"
+              aria-expanded={isSessionListOpen}
+              aria-controls="step-session-list"
+              onClick={() => setIsSessionListOpen((open) => !open)}
+            >
+              {isSessionListOpen ? 'Hide' : 'Show'}
+            </button>
           </div>
-          <div className="step-session-list">
-            {inspectedSessionIds.map((sessionId) => (
-              <div key={sessionId} className={`step-session-row${sessionId === highlightedSessionId ? ' is-selected' : ''}`}>
-                <button type="button" className="text-button" onClick={() => selectSession(sessionId)}>
-                  {sessionId}
-                </button>
-                <button type="button" className="secondary-button" onClick={() => onSendSessionToCompare(sessionId)}>
-                  Compare
-                </button>
-              </div>
-            ))}
-          </div>
+          {isSessionListOpen ? (
+            <div id="step-session-list" className="step-session-list">
+              {inspectedSessionIds.map((sessionId) => (
+                <div key={sessionId} className={`step-session-row${sessionId === highlightedSessionId ? ' is-selected' : ''}`}>
+                  <button type="button" className="text-button" onClick={() => selectSession(sessionId)}>
+                    {sessionId}
+                  </button>
+                  <button type="button" className="secondary-button" onClick={() => onSendSessionToCompare(sessionId)}>
+                    Compare
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </section>
