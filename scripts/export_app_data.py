@@ -6,8 +6,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from wikispeedia.app_data import build_app_data
-from wikispeedia.path_replay import PATH_SEPARATOR
+from preprocessing.app_data import build_app_data
+from preprocessing.path_replay import PATH_SEPARATOR
 
 DEFAULT_OUTPUT = Path('frontend/public/data/app-data.json')
 

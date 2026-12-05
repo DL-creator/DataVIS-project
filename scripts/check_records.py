@@ -1,4 +1,4 @@
-from wikispeedia.validation import check_record_counts
+from preprocessing.validation import check_record_counts
 
 
 def main() -> None:

@@ -1,6 +1,6 @@
 """Validate recorded navigation transitions against the link graph."""
 
-from wikispeedia.validation import check_transitions
+from preprocessing.validation import check_transitions
 
 
 def main() -> None:

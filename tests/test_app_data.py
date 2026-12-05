@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from wikispeedia.app_data import build_app_data
+from preprocessing.app_data import build_app_data
 from tests.support import make_graph_root, make_text_root
 
 

@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from wikispeedia.distance_matrix import load_distance_matrix
+from preprocessing.distance_matrix import load_distance_matrix
 from tests.support import write_tsv
 
 

@@ -3,7 +3,7 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-from wikispeedia.validation import (
+from preprocessing.validation import (
     check_articles_text,
     check_paths,
     check_record_counts,

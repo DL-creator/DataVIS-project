@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from wikispeedia.dataset_io import iter_data_lines, iter_rows, load_article_order, load_articles
+from preprocessing.dataset_io import iter_data_lines, iter_rows, load_article_order, load_articles
 from tests.support import write_tsv
 
 

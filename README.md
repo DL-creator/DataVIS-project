@@ -18,12 +18,12 @@ python -m pip install --upgrade pip
 python -m pip install -e ".[notebook]"
 ```
 
-This installs the local `wikispeedia` package, `matplotlib`, and Jupyter.
+This installs the local `preprocessing` package, `matplotlib`, and Jupyter.
 
 ## Run
 
-Start Jupyter and open `notebooks/01_data_understanding.ipynb` or
-`notebooks/02_exploratory_analysis.ipynb`:
+Start Jupyter and open `analysis/01_data_understanding.ipynb` or
+`analysis/02_exploratory_analysis.ipynb`:
 
 ```powershell
 python -m jupyter notebook
@@ -34,9 +34,7 @@ Run the validation scripts from the repository root:
 ```powershell
 python scripts/check_records.py
 python scripts/validation.py
-python scripts/relationship_check.py
 python scripts/check.py
-python scripts/hyperlink.py
 ```
 
 ## Lost in Wikipedia prototype
@@ -111,10 +109,6 @@ baseline for design evaluation.
    and `docs/06_iteration1_feasibility.md` define requirements, pair counts,
    BFS verification, and limitations. Schema 3 export and invariants are tested.
 
-   ```powershell
-   python scripts/analyze_redesign_feasibility.py
-   ```
-
 2. **Three-page application foundation — complete.** Hash routes and navigation
    cover `#/explore`, `#/compare`, and `#/patterns`. Pair selectors, suggestions,
    explicit `SelectionState`, quality metadata, and viewport-bound dashboards are
@@ -165,11 +159,11 @@ Notebooks and scripts can import loading, parsing, and validation helpers from
 the installed package:
 
 ```python
-from wikispeedia.io import iter_rows, load_articles
-from wikispeedia.paths import tokenize_path, compute_transition_stats
-from wikispeedia.validation import check_paths, check_transitions
-from wikispeedia.shortest_paths import load_shortest_paths
-from wikispeedia.shortest_routes import bfs_route, build_adjacency
-from wikispeedia.analysis import summarize_sessions
-from wikispeedia.app_data import build_app_data
+from preprocessing.io import iter_rows, load_articles
+from preprocessing.paths import tokenize_path, compute_transition_stats
+from preprocessing.validation import check_paths, check_transitions
+from preprocessing.shortest_paths import load_shortest_paths
+from preprocessing.shortest_routes import bfs_route, build_adjacency
+from preprocessing.analysis import summarize_sessions
+from preprocessing.app_data import build_app_data
 ```

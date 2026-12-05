@@ -1,7 +1,7 @@
 import unittest
 
-from wikispeedia.distance_matrix import DistanceMatrix
-from wikispeedia.bfs_routes import bfs_parents, bfs_route, build_adjacency
+from preprocessing.distance_matrix import DistanceMatrix
+from preprocessing.bfs_routes import bfs_parents, bfs_route, build_adjacency
 
 
 class ShortestRouteTests(unittest.TestCase):

@@ -11,15 +11,12 @@ __pycache__/
 
 /baseline/
 /docs/
-/notebooks/
+/analysis/
 /wikispeedia_phase1_inspection.json
-/scripts/analyze_redesign_feasibility.py
 /scripts/check.py
 /scripts/check_records.py
-/scripts/hyperlink.py
 /scripts/inspect_data.py
-/scripts/relationship_check.py
 /scripts/validation.py
 /tests/test_analysis.py
 /tests/test_validation.py
-/wikispeedia/validation.py
+/preprocessing/validation.py
