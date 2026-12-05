@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  buildExploreGraph,
-  buildExploreStepData,
-  edgeKey,
+  buildNavigationGraph,
+  buildNavigationStepData,
+  graphEdgeKey,
   orderStepColumnsByBarycenter,
   reconstructSessionEvents,
   sessionIdsForArticle,
@@ -11,7 +11,7 @@ import {
   shortestRouteInfo,
   stepLinkKey,
   stepNodeKey,
-} from './exploreGraph.js'
+} from './navigationGraph.js'
 import type {
   PairCount,
   SessionRecord,
@@ -90,7 +90,7 @@ test('graph frequencies count distinct sessions and traversals separately', () =
     makeRecord('finished:0', '0;1;2;3', '0;1;2;3', 'ffff', '0;1;2;3', '0000'),
     backAndRevisit,
   ]
-  const graph = buildExploreGraph(records, {
+  const graph = buildNavigationGraph(records, {
     minTransitionSessions: 1,
     maxNodes: 0,
     startId: 0,
@@ -98,8 +98,8 @@ test('graph frequencies count distinct sessions and traversals separately', () =
     requiredArticleIds: [0, 3],
   })
 
-  const forward = graph.edges.find((edge) => edge.key === edgeKey('forward', 1, 2))
-  const back = graph.edges.find((edge) => edge.key === edgeKey('back', 2, 1))
+  const forward = graph.edges.find((edge) => edge.key === graphEdgeKey('forward', 1, 2))
+  const back = graph.edges.find((edge) => edge.key === graphEdgeKey('back', 2, 1))
   assert.equal(forward?.sessionCount, 2)
   assert.equal(forward?.traversalCount, 2)
   assert.deepEqual(forward?.sessionIds, ['finished:0', 'finished:1'])
@@ -121,7 +121,7 @@ test('graph keeps one complete event route per filtered session', () => {
     makeRecord('finished:0', '0;1;2;3', '0;1;2;3', 'ffff', '0;1;2;3', '0000'),
     backAndRevisit,
   ]
-  const graph = buildExploreGraph(records, {
+  const graph = buildNavigationGraph(records, {
     minTransitionSessions: 1,
     maxNodes: 0,
     startId: 0,
@@ -146,7 +146,7 @@ test('step data preserves raw order and marks back and revisit occurrences', () 
     makeRecord('finished:0', '0;1;2;3', '0;1;2;3', 'ffff', '0;1;2;3', '0000'),
     backAndRevisit,
   ]
-  const data = buildExploreStepData(records, {
+  const data = buildNavigationStepData(records, {
     minTransitionSessions: 1,
     maxSteps: null,
     requiredArticleIds: [0, 3],
@@ -174,7 +174,7 @@ test('step data aggregates repeated transitions across sessions', () => {
     makeRecord('finished:0', '0;1;2;3', '0;1;2;3', 'ffff', '0;1;2;3', '0000'),
     makeRecord('finished:1', '0;1;2;3', '0;1;2;3', 'ffff', '0;1;2;3', '0000'),
   ]
-  const data = buildExploreStepData(records, {
+  const data = buildNavigationStepData(records, {
     minTransitionSessions: 2,
     maxSteps: null,
     requiredArticleIds: [0, 3],
@@ -192,7 +192,7 @@ test('frequency and node limits report omissions while preserving required artic
     makeRecord('finished:1', '0;1;2;3', '0;1;2;3', 'ffff', '0;1;2;3', '0000'),
     makeRecord('finished:2', '0;4;5;3', '0;4;5;3', 'ffff', '0;4;5;3', '0000'),
   ]
-  const graph = buildExploreGraph(records, {
+  const graph = buildNavigationGraph(records, {
     minTransitionSessions: 2,
     maxNodes: 4,
     startId: 0,
@@ -240,7 +240,7 @@ test('articles left without visible edges are reported and hidden', () => {
     makeRecord('finished:1', '0;1;2;9', '0;1;2;9', 'ffff', '0;1;2;9', '0000'),
     makeRecord('finished:2', '0;9;1;2', '0;9;1;2', 'ffff', '0;9;1;2', '0000'),
   ]
-  const graph = buildExploreGraph(records, {
+  const graph = buildNavigationGraph(records, {
     minTransitionSessions: 2,
     maxNodes: 0,
     startId: 0,
@@ -257,7 +257,7 @@ test('shortest route reference is validated against the exported distance', () =
   const validated = shortestRouteInfo(route, makePairCount(2))
 
   assert.equal(validated.status, 'verified')
-  assert.deepEqual(validated.edgeKeys, [edgeKey('forward', 0, 1), edgeKey('forward', 1, 3)])
+  assert.deepEqual(validated.edgeKeys, [graphEdgeKey('forward', 0, 1), graphEdgeKey('forward', 1, 3)])
   assert.match(validated.note, /Other shortest routes may exist/)
 
   const mismatch = shortestRouteInfo(route, makePairCount(3))
@@ -307,7 +307,7 @@ test('step data limits displayed steps while preserving the total step count', (
     makeRecord('finished:0', '0;1;2;3', '0;1;2;3', 'ffff', '0;1;2;3', '0000'),
     backAndRevisit,
   ]
-  const data = buildExploreStepData(records, {
+  const data = buildNavigationStepData(records, {
     minTransitionSessions: 1,
     maxSteps: 2,
     requiredArticleIds: [0, 3],
@@ -317,4 +317,157 @@ test('step data limits displayed steps while preserving the total step count', (
   assert.equal(data.totalStepCount, 6)
   assert.ok(data.nodes.every((node) => node.step < 2))
   assert.ok(data.links.every((link) => link.toStep < 2))
+})
+
+test('minimum transition display filter leaves retained session statistics unchanged', () => {
+  const records = [
+    makeRecord('finished:0', '0;1;2;3', '0;1;2;3', 'ffff', '0;1;2;3', '0000'),
+    makeRecord('finished:1', '0;1;2;3', '0;1;2;3', 'ffff', '0;1;2;3', '0000'),
+    makeRecord('finished:2', '0;4;5;6', '0;4;5;6', 'ffff', '0;4;5;6', '0000'),
+  ]
+  const base = buildNavigationStepData(records, {
+    minTransitionSessions: 1,
+    maxSteps: null,
+    requiredArticleIds: [0, 3],
+  })
+  const displayFiltered = buildNavigationStepData(records, {
+    minTransitionSessions: 2,
+    maxSteps: null,
+    requiredArticleIds: [0, 3],
+  })
+
+  assert.equal(displayFiltered.totalSessions, base.totalSessions)
+  assert.equal(
+    displayFiltered.nodes.find((node) => node.key === stepNodeKey(1, 1))?.sessionCount,
+    base.nodes.find((node) => node.key === stepNodeKey(1, 1))?.sessionCount,
+  )
+  assert.ok(displayFiltered.omittedLinkCount > 0)
+  assert.ok(displayFiltered.omittedNodeCount > 0)
+  assert.ok(displayFiltered.links.every((link) => link.sessionCount >= 2))
+})
+
+test('session paths record whether display filtering hid any recorded position', () => {
+  const records = [
+    makeRecord('finished:0', '0;1;2;3', '0;1;2;3', 'ffff', '0;1;2;3', '0000'),
+    makeRecord('finished:1', '0;1;4;5', '0;1;4;5', 'ffff', '0;1;4;5', '0000'),
+  ]
+  const complete = buildNavigationStepData(records, {
+    minTransitionSessions: 1,
+    maxSteps: null,
+    requiredArticleIds: [0, 3],
+  })
+  assert.equal(
+    complete.paths.find((path) => path.sessionId === 'finished:0')?.isComplete,
+    true,
+  )
+
+  const partial = buildNavigationStepData(records, {
+    minTransitionSessions: 2,
+    maxSteps: null,
+    requiredArticleIds: [0, 3],
+  })
+  const partialPath = partial.paths.find((path) => path.sessionId === 'finished:0')
+  assert.equal(partialPath?.isComplete, false)
+  assert.deepEqual(partialPath?.nodeKeys, [stepNodeKey(0, 0), stepNodeKey(1, 1)])
+})
+
+test('step truncation marks session paths as incomplete', () => {
+  const data = buildNavigationStepData([
+    makeRecord('finished:0', '0;1;2;3', '0;1;2;3', 'ffff', '0;1;2;3', '0000'),
+  ], {
+    minTransitionSessions: 1,
+    maxSteps: 2,
+    requiredArticleIds: [0, 3],
+  })
+
+  assert.equal(data.paths.find((path) => path.sessionId === 'finished:0')?.isComplete, false)
+})
+
+test('step nodes expose out-degree, distance to target, and completion counts', () => {
+  const records = [
+    makeRecord('finished:0', '0;1;2', '0;1;2', 'fff', '0;1;2', '000', {
+      rawStepDistances: [2, 1, 0],
+    }),
+    makeRecord('unfinished:0', '0;1;3', '0;1;3', 'fff', '0;1;3', '000', {
+      status: 'unfinished',
+      target: 3,
+      rawStepDistances: [2, 1, 0],
+    }),
+  ]
+  const data = buildNavigationStepData(records, {
+    minTransitionSessions: 1,
+    maxSteps: null,
+    requiredArticleIds: [0, 2],
+    outDegreeByArticle: [null, 0, 5, 12],
+  })
+
+  const shared = data.nodes.find((node) => node.key === stepNodeKey(1, 1))
+  assert.equal(shared?.outDegree, 0)
+  assert.equal(shared?.distanceToTarget, 1)
+  assert.equal(shared?.completionFinishedCount, 1)
+  assert.equal(shared?.sessionCount, 2)
+  assert.equal(shared?.completionRate, 0.5)
+
+  const finishedOnly = data.nodes.find((node) => node.key === stepNodeKey(2, 2))
+  assert.equal(finishedOnly?.completionRate, 1)
+  assert.equal(finishedOnly?.completionFinishedCount, 1)
+
+  const unfinishedOnly = data.nodes.find((node) => node.key === stepNodeKey(2, 3))
+  assert.equal(unfinishedOnly?.completionRate, 0)
+  assert.equal(unfinishedOnly?.completionFinishedCount, 0)
+  assert.equal(unfinishedOnly?.sessionCount, 1)
+
+  const unknownOutDegree = data.nodes.find((node) => node.key === stepNodeKey(0, 0))
+  assert.equal(unknownOutDegree?.outDegree, null)
+  assert.equal(unknownOutDegree?.distanceToTarget, 2)
+})
+
+test('missing distances stay null while valid zero distances are preserved', () => {
+  const records = [
+    makeRecord('finished:0', '0;1;2', '0;1;2', 'fff', '0;1;2', '000', {
+      rawStepDistances: [null, 0, 0],
+    }),
+  ]
+  const data = buildNavigationStepData(records, {
+    minTransitionSessions: 1,
+    maxSteps: null,
+    requiredArticleIds: [0],
+  })
+
+  assert.equal(data.nodes.find((node) => node.key === stepNodeKey(0, 0))?.distanceToTarget, null)
+  assert.equal(data.nodes.find((node) => node.key === stepNodeKey(1, 1))?.distanceToTarget, 0)
+  assert.equal(data.nodes.find((node) => node.key === stepNodeKey(2, 2))?.distanceToTarget, 0)
+})
+
+test('adding colour attributes leaves step layout and link structure unchanged', () => {
+  const records = [
+    makeRecord('finished:0', '0;1;2;3', '0;1;2;3', 'ffff', '0;1;2;3', '0000', {
+      rawStepDistances: [3, 2, 1, 0],
+    }),
+    makeRecord('finished:1', '0;2;1;3', '0;2;1;3', 'ffff', '0;2;1;3', '0000', {
+      rawStepDistances: [3, 2, 1, 0],
+    }),
+  ]
+  const base = buildNavigationStepData(records, {
+    minTransitionSessions: 1,
+    maxSteps: null,
+    requiredArticleIds: [0, 3],
+  })
+  const withAttributes = buildNavigationStepData(records, {
+    minTransitionSessions: 1,
+    maxSteps: null,
+    requiredArticleIds: [0, 3],
+    outDegreeByArticle: [10, 20, 30, 40],
+  })
+
+  assert.deepEqual(withAttributes.columns, base.columns)
+  assert.deepEqual(
+    withAttributes.nodes.map((node) => node.key),
+    base.nodes.map((node) => node.key),
+  )
+  assert.deepEqual(
+    withAttributes.links.map((link) => link.key),
+    base.links.map((link) => link.key),
+  )
+  assert.equal(withAttributes.paths.length, base.paths.length)
 })

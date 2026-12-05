@@ -5,10 +5,56 @@ interface ExploreFilterPanelProps {
   filteredTotal: number
   filteredFinished: number
   filteredUnfinished: number
-  minSupport: number
   defaultStepCount: number
   onChange: (filters: FilterValues) => void
   onReset: () => void
+}
+
+interface AmountRangeProps {
+  label: string
+  min: number
+  max: number | null
+  onChange: (min: number, max: number | null) => void
+}
+
+function AmountRange({ label, min, max, onChange }: AmountRangeProps) {
+  return (
+    <div className="filter-group" role="group" aria-label={label}>
+      <span className="filter-group-title">{label}</span>
+      <div className="filter-inline-controls">
+        <label>
+          <span>Min</span>
+          <input
+            type="number"
+            min={0}
+            value={min}
+            onChange={(event) => {
+              const nextMin = Math.max(0, Number(event.target.value) || 0)
+              onChange(nextMin, max !== null && max < nextMin ? nextMin : max)
+            }}
+          />
+        </label>
+        <label>
+          <span>Max</span>
+          <input
+            type="number"
+            min={0}
+            placeholder="Any"
+            value={max ?? ''}
+            onChange={(event) => {
+              const raw = event.target.value
+              if (raw === '') {
+                onChange(min, null)
+                return
+              }
+              const nextMax = Math.max(0, Number(raw))
+              onChange(Math.min(min, nextMax), nextMax)
+            }}
+          />
+        </label>
+      </div>
+    </div>
+  )
 }
 
 export function ExploreFilterPanel({
@@ -16,7 +62,6 @@ export function ExploreFilterPanel({
   filteredTotal,
   filteredFinished,
   filteredUnfinished,
-  minSupport,
   defaultStepCount,
   onChange,
   onReset,
@@ -34,10 +79,21 @@ export function ExploreFilterPanel({
     onChange({ ...filters, statuses })
   }
 
+  function setStepLimit(key: 'minSteps' | 'maxSteps', raw: string) {
+    onChange({ ...filters, [key]: raw === '' ? null : Math.max(1, Number(raw)) })
+  }
+
   return (
-    <section className="panel filter-panel" aria-label="Session filters">
+    <section className="panel filter-panel" aria-label="Session and display filters">
       <div className="filter-reset-row">
-        <button type="button" className="text-button" onClick={onReset}>Reset</button>
+        <p className="filter-count" role="status">
+          <strong>{filteredTotal.toLocaleString()}</strong>{' '}
+          {filteredTotal === 1 ? 'session' : 'sessions'}
+          <span>
+            {filteredFinished.toLocaleString()} finished, {filteredUnfinished.toLocaleString()} unfinished
+          </span>
+        </p>
+        <button type="button" className="text-button" onClick={onReset}>Reset filters</button>
       </div>
 
       <div className="filter-grid explore-filter-grid">
@@ -69,14 +125,9 @@ export function ExploreFilterPanel({
               <input
                 type="number"
                 min={1}
-                value={filters.minSteps ?? 1}
-                onChange={(event) => {
-                  const raw = event.target.value
-                  onChange({
-                    ...filters,
-                    minSteps: raw === '' ? null : Math.max(1, Number(raw)),
-                  })
-                }}
+                placeholder="1"
+                value={filters.minSteps ?? ''}
+                onChange={(event) => setStepLimit('minSteps', event.target.value)}
               />
             </label>
             <label>
@@ -84,23 +135,18 @@ export function ExploreFilterPanel({
               <input
                 type="number"
                 min={1}
-                value={filters.maxSteps ?? Math.max(1, defaultStepCount)}
-                onChange={(event) => {
-                  const raw = event.target.value
-                  onChange({
-                    ...filters,
-                    maxSteps: raw === '' ? null : Math.max(1, Number(raw)),
-                  })
-                }}
+                placeholder={String(Math.max(1, defaultStepCount))}
+                value={filters.maxSteps ?? ''}
+                onChange={(event) => setStepLimit('maxSteps', event.target.value)}
               />
             </label>
           </div>
         </div>
 
-        <div className="filter-group filter-pair-group" role="group" aria-label="Backtracking">
-          <span className="filter-group-title">Backtracking</span>
+        <div className="filter-group filter-pair-group" role="group" aria-label="Back clicks">
+          <span className="filter-group-title">Back clicks</span>
           <select
-            aria-label="Backtracking presence"
+            aria-label="Back click presence"
             value={filters.backtracking}
             onChange={(event) => onChange({
               ...filters,
@@ -129,122 +175,58 @@ export function ExploreFilterPanel({
           </select>
         </div>
 
-        <div className="filter-group" role="group" aria-label="Minimum transition sessions">
-          <span className="filter-group-title">Min transition sessions</span>
-          <input
-            type="number"
-            aria-label="Minimum transition sessions"
-            min={1}
-            value={filters.minTransitionSessions}
-            onChange={(event) => onChange({
-              ...filters,
-              minTransitionSessions: Math.max(1, Number(event.target.value) || 1),
-            })}
-          />
-          <span className="field-hint">Hides step transitions below this support.</span>
-        </div>
-
         <details className="more-filters">
           <summary>
             More filters
             {amountFiltersActive ? <span className="filter-active-indicator">Active</span> : null}
           </summary>
           <div className="more-filters-body">
-            <div className="filter-group" role="group" aria-label="Backtrack amount">
-              <span className="filter-group-title">Backtracks</span>
-              <div className="filter-inline-controls">
-                <label>
-                  <span>Min</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={filters.minBackClicks}
-                    onChange={(event) => {
-                      const min = Math.max(0, Number(event.target.value) || 0)
-                      const max = filters.maxBackClicks !== null && filters.maxBackClicks < min
-                        ? min
-                        : filters.maxBackClicks
-                      onChange({ ...filters, minBackClicks: min, maxBackClicks: max })
-                    }}
-                  />
-                </label>
-                <label>
-                  <span>Max</span>
-                  <input
-                    type="number"
-                    min={0}
-                    placeholder="Any"
-                    value={filters.maxBackClicks ?? ''}
-                    onChange={(event) => {
-                      const raw = event.target.value
-                      if (raw === '') {
-                        onChange({ ...filters, maxBackClicks: null })
-                        return
-                      }
-                      const max = Math.max(0, Number(raw))
-                      onChange({
-                        ...filters,
-                        minBackClicks: Math.min(filters.minBackClicks, max),
-                        maxBackClicks: max,
-                      })
-                    }}
-                  />
-                </label>
-              </div>
-            </div>
-
-            <div className="filter-group" role="group" aria-label="Revisit amount">
-              <span className="filter-group-title">Revisits</span>
-              <div className="filter-inline-controls">
-                <label>
-                  <span>Min</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={filters.minRevisits}
-                    onChange={(event) => {
-                      const min = Math.max(0, Number(event.target.value) || 0)
-                      const max = filters.maxRevisits !== null && filters.maxRevisits < min
-                        ? min
-                        : filters.maxRevisits
-                      onChange({ ...filters, minRevisits: min, maxRevisits: max })
-                    }}
-                  />
-                </label>
-                <label>
-                  <span>Max</span>
-                  <input
-                    type="number"
-                    min={0}
-                    placeholder="Any"
-                    value={filters.maxRevisits ?? ''}
-                    onChange={(event) => {
-                      const raw = event.target.value
-                      if (raw === '') {
-                        onChange({ ...filters, maxRevisits: null })
-                        return
-                      }
-                      const max = Math.max(0, Number(raw))
-                      onChange({
-                        ...filters,
-                        minRevisits: Math.min(filters.minRevisits, max),
-                        maxRevisits: max,
-                      })
-                    }}
-                  />
-                </label>
-              </div>
-            </div>
+            <AmountRange
+              label="Back clicks per session"
+              min={filters.minBackClicks}
+              max={filters.maxBackClicks}
+              onChange={(minBackClicks, maxBackClicks) => onChange({
+                ...filters,
+                minBackClicks,
+                maxBackClicks,
+              })}
+            />
+            <AmountRange
+              label="Revisits per session"
+              min={filters.minRevisits}
+              max={filters.maxRevisits}
+              onChange={(minRevisits, maxRevisits) => onChange({
+                ...filters,
+                minRevisits,
+                maxRevisits,
+              })}
+            />
           </div>
         </details>
       </div>
 
-      <p className="filter-summary-line">
-        Showing <strong>{filteredTotal.toLocaleString()}</strong> filtered sessions
-        ({filteredFinished.toLocaleString()} finished, {filteredUnfinished.toLocaleString()} unfinished).
-        Filters are conjunctive; detailed routes are exported for pairs with at least {minSupport}{' '}
-        resolvable sessions.
-      </p>
+      <div className="filter-display-row">
+        <div className="filter-scope-heading is-display">
+          <span>Diagram only</span>
+          <small>Session counts stay the same.</small>
+        </div>
+        <div className="filter-group" role="group" aria-label="Minimum transition sessions">
+          <label>
+            Hide transitions in fewer than
+            <input
+              type="number"
+              aria-label="Minimum transition sessions"
+              min={1}
+              value={filters.minTransitionSessions}
+              onChange={(event) => onChange({
+                ...filters,
+                minTransitionSessions: Math.max(1, Number(event.target.value) || 1),
+              })}
+            />
+            sessions
+          </label>
+        </div>
+      </div>
     </section>
   )
 }

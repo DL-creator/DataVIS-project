@@ -1,8 +1,8 @@
 import type {
-  ExploreGraphConfig,
-  ExploreGraphData,
-  ExploreStepConfig,
-  ExploreStepData,
+  NavigationGraphConfig,
+  NavigationGraphData,
+  NavigationStepConfig,
+  NavigationStepData,
   GraphEdgeKind,
   GraphEdgeStats,
   GraphNodeStats,
@@ -17,17 +17,14 @@ import type {
   ShortestRouteInfo,
   ShortestRouteReference,
 } from '../types.js'
+import { parseArticleIds } from './sessionRecords.js'
 
-function parseIds(value: string): number[] {
-  return value.split(';').filter(Boolean).map(Number).filter(Number.isFinite)
-}
-
-export function edgeKey(kind: GraphEdgeKind, fromId: number, toId: number): string {
+export function graphEdgeKey(kind: GraphEdgeKind, fromId: number, toId: number): string {
   return `${kind}:${fromId}:${toId}`
 }
 
 export function reconstructSessionEvents(record: SessionRecord): GraphSessionEvent[] {
-  const articles = parseIds(record.rawStepArticles)
+  const articles = parseArticleIds(record.rawStepArticles)
   const kinds = record.rawActionKinds.split('')
   const history: number[] = []
   const events: GraphSessionEvent[] = []
@@ -67,10 +64,10 @@ export function reconstructSessionEvents(record: SessionRecord): GraphSessionEve
   return events
 }
 
-export function buildExploreGraph(
+export function buildNavigationGraph(
   records: SessionRecord[],
-  config: ExploreGraphConfig,
-): ExploreGraphData {
+  config: NavigationGraphConfig,
+): NavigationGraphData {
   const nodes = new Map<number, {
     stats: GraphNodeStats
     revisitSessions: Set<string>
@@ -109,7 +106,7 @@ export function buildExploreGraph(
   }
 
   for (const record of records) {
-    const pathIds = parseIds(record.effectivePath)
+    const pathIds = parseArticleIds(record.effectivePath)
     const revisitFlags = record.effectiveRevisitFlags.split('')
     for (let index = 0; index < pathIds.length; index += 1) {
       const articleId = pathIds[index]
@@ -139,7 +136,7 @@ export function buildExploreGraph(
         target.backToSessions.add(record.id)
       }
 
-      const key = edgeKey(event.kind, event.fromId, event.toId)
+      const key = graphEdgeKey(event.kind, event.fromId, event.toId)
       const edge = edges.get(key) ?? {
         stats: {
           key,
@@ -379,6 +376,7 @@ export function orderStepColumnsByBarycenter(
 
 interface MutableStepNode extends StepNodeStats {
   sessionIdSet: Set<string>
+  finishedSessionIdSet: Set<string>
 }
 
 interface MutableStepLink extends StepLinkStats {
@@ -389,10 +387,10 @@ function emptyArrivalKinds(): Record<GraphEdgeKind, number> {
   return { forward: 0, revisit: 0, back: 0 }
 }
 
-export function buildExploreStepData(
+export function buildNavigationStepData(
   records: SessionRecord[],
-  config: ExploreStepConfig,
-): ExploreStepData {
+  config: NavigationStepConfig,
+): NavigationStepData {
   const nodes = new Map<string, MutableStepNode>()
   const links = new Map<string, MutableStepLink>()
   const requiredArticleIds = new Set(config.requiredArticleIds.filter((id) => id >= 0))
@@ -417,18 +415,24 @@ export function buildExploreStepData(
       backArrivalCount: 0,
       sessionIds: [],
       arrivalKinds: emptyArrivalKinds(),
+      outDegree: config.outDegreeByArticle?.[articleId] ?? null,
+      distanceToTarget: null,
+      completionFinishedCount: 0,
+      completionRate: 0,
       sessionIdSet: new Set<string>(),
+      finishedSessionIdSet: new Set<string>(),
     }
     nodes.set(key, created)
     return created
   }
 
   for (const record of records) {
-    const articles = parseIds(record.rawStepArticles)
+    const articles = parseArticleIds(record.rawStepArticles)
     if (articles.length === 0) {
       continue
     }
     totalStepCount = Math.max(totalStepCount, articles.length)
+    const rawDistances = Array.isArray(record.rawStepDistances) ? record.rawStepDistances : []
     const eventsByStep = new Map<number, GraphSessionEvent>()
     for (const event of reconstructSessionEvents(record)) {
       eventsByStep.set(event.actionIndex, event)
@@ -445,6 +449,17 @@ export function buildExploreStepData(
       const node = ensureNode(step, articleId)
       node.visitCount += 1
       node.sessionIdSet.add(record.id)
+      if (record.status === 'finished') {
+        node.finishedSessionIdSet.add(record.id)
+      }
+      const distance = rawDistances[step]
+      if (
+        typeof distance === 'number'
+        && Number.isFinite(distance)
+        && node.distanceToTarget === null
+      ) {
+        node.distanceToTarget = distance
+      }
       const kind = step === 0 ? null : eventsByStep.get(step)?.kind
       if (kind) {
         node.arrivalKinds[kind] += 1
@@ -514,7 +529,7 @@ export function buildExploreStepData(
 
   const pathsBySession = new Map<string, StepPath>()
   for (const record of records) {
-    const articles = parseIds(record.rawStepArticles)
+    const articles = parseArticleIds(record.rawStepArticles)
     if (articles.length === 0) {
       continue
     }
@@ -524,6 +539,7 @@ export function buildExploreStepData(
     }
     let currentNodes: string[] = []
     let currentLinks: string[] = []
+    let sessionComplete = true
 
     function finishSegment() {
       if (currentNodes.length > 1 && currentLinks.length === currentNodes.length - 1) {
@@ -531,11 +547,13 @@ export function buildExploreStepData(
         if (existing) {
           existing.nodeKeys.push(...currentNodes)
           existing.linkKeys.push(...currentLinks)
+          existing.isComplete = false
         } else {
           pathsBySession.set(record.id, {
             sessionId: record.id,
             nodeKeys: [...currentNodes],
             linkKeys: [...currentLinks],
+            isComplete: false,
           })
         }
       }
@@ -545,12 +563,16 @@ export function buildExploreStepData(
 
     for (let step = 0; step < articles.length; step += 1) {
       if (step >= maxSteps) {
+        if (articles.length > maxSteps) {
+          sessionComplete = false
+        }
         finishSegment()
         break
       }
       const articleId = articles[step]
       const key = stepNodeKey(step, articleId)
       if (articleId < 0 || !visibleNodeKeys.has(key)) {
+        sessionComplete = false
         finishSegment()
         continue
       }
@@ -562,6 +584,7 @@ export function buildExploreStepData(
       const kind = eventsByStep.get(step)?.kind ?? 'forward'
       const linkKey = stepLinkKey(step - 1, previousArticleId, step, articleId, kind)
       if (!visibleLinkKeys.has(linkKey)) {
+        sessionComplete = false
         finishSegment()
         currentNodes = [key]
         continue
@@ -570,6 +593,11 @@ export function buildExploreStepData(
       currentNodes.push(key)
     }
     finishSegment()
+
+    const recordedPath = pathsBySession.get(record.id)
+    if (recordedPath) {
+      recordedPath.isComplete = sessionComplete
+    }
   }
 
   const columns: StepColumn[] = [...nodesByStep.keys()]
@@ -584,17 +612,25 @@ export function buildExploreStepData(
 
   return {
     columns,
-    nodes: visibleNodes.map((node) => ({
-      key: node.key,
-      step: node.step,
-      articleId: node.articleId,
-      sessionCount: node.sessionIdSet.size,
-      visitCount: node.visitCount,
-      revisitCount: node.arrivalKinds.revisit,
-      backArrivalCount: node.arrivalKinds.back,
-      sessionIds: [...node.sessionIdSet].sort(),
-      arrivalKinds: node.arrivalKinds,
-    })),
+    nodes: visibleNodes.map((node) => {
+      const totalSessions = node.sessionIdSet.size
+      const finishedSessions = node.finishedSessionIdSet.size
+      return {
+        key: node.key,
+        step: node.step,
+        articleId: node.articleId,
+        sessionCount: totalSessions,
+        visitCount: node.visitCount,
+        revisitCount: node.arrivalKinds.revisit,
+        backArrivalCount: node.arrivalKinds.back,
+        sessionIds: [...node.sessionIdSet].sort(),
+        arrivalKinds: node.arrivalKinds,
+        outDegree: node.outDegree,
+        distanceToTarget: node.distanceToTarget,
+        completionFinishedCount: finishedSessions,
+        completionRate: totalSessions > 0 ? finishedSessions / totalSessions : 0,
+      }
+    }),
     links: visibleLinks.map((link) => ({
       key: link.key,
       fromKey: link.fromKey,
@@ -616,11 +652,11 @@ export function buildExploreStepData(
   }
 }
 
-export function sessionIdsForArticle(graph: ExploreGraphData, articleId: number): string[] {
+export function sessionIdsForArticle(graph: NavigationGraphData, articleId: number): string[] {
   return graph.nodes.find((node) => node.articleId === articleId)?.sessionIds ?? []
 }
 
-export function sessionIdsForEdge(_graph: ExploreGraphData, edge: GraphEdgeStats): string[] {
+export function sessionIdsForEdge(_graph: NavigationGraphData, edge: GraphEdgeStats): string[] {
   return edge.sessionIds
 }
 
@@ -641,7 +677,7 @@ export function shortestRouteInfo(
   const articleIds = route.articleIds
   const edgeKeys: string[] = []
   for (let index = 1; index < articleIds.length; index += 1) {
-    edgeKeys.push(edgeKey('forward', articleIds[index - 1], articleIds[index]))
+    edgeKeys.push(graphEdgeKey('forward', articleIds[index - 1], articleIds[index]))
   }
 
   if (route.verification === 'unreachable' || route.distance === null || articleIds.length === 0) {

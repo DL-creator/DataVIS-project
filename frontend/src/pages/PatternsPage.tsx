@@ -5,25 +5,25 @@ import {
   PATTERN_RELATIONSHIPS,
   buildPatternHeatmap,
   filterPatternRecords,
-  relationshipOption,
-} from '../lib/patterns'
+  getRelationshipOption,
+} from '../lib/patternHeatmap'
 import type {
   PatternOutcome,
   PatternRelationship,
   PatternValueMode,
-} from '../lib/patterns'
-import type { ArticleOption, SessionRecord } from '../types'
+} from '../lib/patternHeatmap'
+import { articleLabel } from '../lib/sessionRecords'
+import type { ArticleOption, SelectionState, SessionRecord } from '../types'
 
 interface PatternsPageProps {
   options: ArticleOption[]
   records: SessionRecord[]
+  selection: SelectionState
+  onSendSessionToExplore: (record: SessionRecord) => void
+  onSendSessionToCompare: (sessionId: string) => void
 }
 
 const DEFAULT_RELATIONSHIP: PatternRelationship = 'steps-back'
-
-function articleLabel(options: ArticleOption[], articleId: number): string {
-  return options[articleId]?.label ?? `Article ${articleId}`
-}
 
 export function PatternsPage({ options, records }: PatternsPageProps) {
   const [relationship, setRelationship] = useState<PatternRelationship>(DEFAULT_RELATIONSHIP)
@@ -40,7 +40,7 @@ export function PatternsPage({ options, records }: PatternsPageProps) {
     () => buildPatternHeatmap(sourceRecords, relationship, outcome),
     [sourceRecords, relationship, outcome],
   )
-  const activeOption = relationshipOption(relationship)
+  const activeOption = getRelationshipOption(relationship)
   const outcomeCount = filterPatternRecords(sourceRecords, outcome).length
 
   function resetControls() {

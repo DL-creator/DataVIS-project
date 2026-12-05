@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { searchArticles } from '../lib/pairs'
+import { searchArticles } from '../lib/articlePairs'
 import type { ArticleOption } from '../types'
 
 interface ArticleSelectProps {

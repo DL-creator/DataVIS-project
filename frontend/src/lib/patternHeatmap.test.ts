@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildPatternHeatmap, filterPatternRecords } from './patterns.js'
+import { buildPatternHeatmap, filterPatternRecords } from './patternHeatmap.js'
 import type { SessionRecord } from '../types.js'
 
 function makeRecord(

@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from wikispeedia.app_data import build_app_data
-from tests.support import make_graph_root
+from tests.support import make_graph_root, make_text_root
 
 
 class AppDataTests(unittest.TestCase):
@@ -12,6 +12,11 @@ class AppDataTests(unittest.TestCase):
         self.addCleanup(self.temp_dir.cleanup)
         self.data_root = make_graph_root(Path(self.temp_dir.name), {
             'articles.tsv': [['A'], ['B'], ['C']],
+            'categories.tsv': [
+                ['A', 'subject.History'],
+                ['A', 'subject.History.Local'],
+                ['C', 'subject.Science'],
+            ],
             'links.tsv': [['A', 'B'], ['B', 'C'], ['A', 'C']],
             'paths_finished.tsv': [
                 ['ip1', '1', '10', 'A;B;C', '2'],
@@ -22,6 +27,7 @@ class AppDataTests(unittest.TestCase):
                 ['ip4', '4', '40', 'A;B', 'C', 'timeout'],
             ],
         })
+        make_text_root(Path(self.temp_dir.name), ['A', 'B', 'C'])
         matrix_path = self.data_root / 'shortest-path-distance-matrix.txt'
         matrix_path.write_text('# matrix\n011\n_01\n__0\n', encoding='utf-8')
         self.data = build_app_data(self.data_root, min_summary_support=1)
@@ -36,6 +42,20 @@ class AppDataTests(unittest.TestCase):
         self.assertEqual(self.data['articles'], ['A', 'B', 'C'])
         self.assertEqual(self.data['sessions'][0]['start'], 0)
         self.assertEqual(self.data['sessions'][0]['target'], 2)
+
+    def test_article_out_degree_is_aligned_with_articles(self) -> None:
+        self.assertEqual(self.data['articleOutDegree'], [2, 1, 0])
+        self.assertIn('articleOutDegree', self.data['metricDefinitions'])
+        self.assertEqual(self.data['articleOutLinks'], [['B', 'C'], ['C'], []])
+
+    def test_article_categories_and_snapshot_text_counts_are_aligned(self) -> None:
+        self.assertEqual(
+            self.data['articleCategories'],
+            [['subject.History', 'subject.History.Local'], [], ['subject.Science']],
+        )
+        self.assertEqual(self.data['articleTextWordCount'], [1, 1, 1])
+        self.assertIn('articleCategories', self.data['metricDefinitions'])
+        self.assertIn('articleTextWordCount', self.data['metricDefinitions'])
 
     def test_raw_actions_and_reconstructed_route_are_separate(self) -> None:
         session = self.data['sessions'][1]
@@ -87,7 +107,7 @@ class AppDataTests(unittest.TestCase):
         self.assertEqual(self.data['quality']['nullRatingFinishedSessions'], 1)
 
     def test_schema_version_and_definitions_cover_step_metrics(self) -> None:
-        self.assertEqual(self.data['schemaVersion'], 3)
+        self.assertEqual(self.data['schemaVersion'], 4)
         self.assertIn('stepDistance', self.data['metricDefinitions'])
         self.assertIn('actionKinds', self.data['metricDefinitions'])
         self.assertIn('currentDistance', self.data['metricDefinitions'])

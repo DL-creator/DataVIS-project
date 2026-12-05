@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from wikispeedia.shortest_paths import load_shortest_paths
+from wikispeedia.distance_matrix import load_distance_matrix
 from tests.support import write_tsv
 
 
@@ -14,12 +14,12 @@ def make_matrix_root(base: Path, rows: list[str]) -> Path:
     return data_root
 
 
-class ShortestPathMatrixTests(unittest.TestCase):
+class DistanceMatrixTests(unittest.TestCase):
     def test_distance_lookup_uses_article_order(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             data_root = make_matrix_root(Path(temp_dir), ['012', '1_2', '234'])
 
-            matrix = load_shortest_paths(data_root)
+            matrix = load_distance_matrix(data_root)
 
         self.assertEqual(matrix.articles, ('A', 'B', 'C'))
         self.assertEqual(matrix.distance('A', 'C'), 2)
@@ -31,14 +31,14 @@ class ShortestPathMatrixTests(unittest.TestCase):
             data_root = make_matrix_root(Path(temp_dir), ['012'])
 
             with self.assertRaises(ValueError):
-                load_shortest_paths(data_root)
+                load_distance_matrix(data_root)
 
     def test_unexpected_characters_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             data_root = make_matrix_root(Path(temp_dir), ['01X', '1_2', '234'])
 
             with self.assertRaises(ValueError):
-                load_shortest_paths(data_root)
+                load_distance_matrix(data_root)
 
 
 if __name__ == '__main__':

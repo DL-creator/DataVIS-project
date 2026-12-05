@@ -1,5 +1,6 @@
 import type { FocusedTransition, ArticleOption } from '../types'
 import type { SessionComparison, TransitionRef } from '../lib/sessionComparison'
+import { articleLabel, truncateText } from '../lib/sessionRecords'
 
 interface OverlapPanelProps {
   comparison: SessionComparison
@@ -13,8 +14,7 @@ interface OverlapPanelProps {
 }
 
 function labelFor(options: ArticleOption[], articleId: number): string {
-  const label = options[articleId]?.label ?? `Article ${articleId}`
-  return label.length > 22 ? `${label.slice(0, 21)}…` : label
+  return truncateText(articleLabel(options, articleId), 22, '…')
 }
 
 export function OverlapPanel({
@@ -35,7 +35,7 @@ export function OverlapPanel({
           type="button"
           key={articleId}
           className={`overlap-chip${articleId === focusedArticleId ? ' is-focused' : ''}`}
-          title={options[articleId]?.label ?? `Article ${articleId}`}
+          title={articleLabel(options, articleId)}
           onClick={() => onFocusArticle(articleId === focusedArticleId ? null : articleId)}
         >
           {labelFor(options, articleId)}
@@ -57,7 +57,7 @@ export function OverlapPanel({
             type="button"
             key={`${transition.fromId}-${transition.toId}-${transition.kind}`}
             className={`overlap-chip is-${transition.kind}${focused ? ' is-focused' : ''}`}
-            title={`${transition.kind}: ${options[transition.fromId]?.label ?? transition.fromId} → ${options[transition.toId]?.label ?? transition.toId}`}
+            title={`${transition.kind}: ${articleLabel(options, transition.fromId)} → ${articleLabel(options, transition.toId)}`}
             onClick={() => onFocusTransition(focused ? null : {
               fromId: transition.fromId,
               toId: transition.toId,

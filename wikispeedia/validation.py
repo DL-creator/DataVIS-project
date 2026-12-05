@@ -4,9 +4,9 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, Iterator
 
-from .graph import load_links_set
-from .io import iter_rows, load_articles, get_text_root
-from .paths import (
+from .link_graph import load_link_pairs
+from .dataset_io import iter_rows, load_articles, get_text_root
+from .path_replay import (
     BACK_CLICK,
     TransitionStats,
     combine_transition_stats,
@@ -186,7 +186,7 @@ def check_unknown_unfinished_targets(
 
 def check_transitions(data_root: Path | None = None) -> TransitionStats:
     """Validate all recorded path transitions against the directed link graph."""
-    links_set = load_links_set(data_root)
+    links_set = load_link_pairs(data_root)
     results = [
         compute_transition_stats(
             iter_rows(filename, data_root),

@@ -66,11 +66,11 @@ export const PATTERN_RELATIONSHIPS: PatternRelationshipOption[] = [
   },
 ]
 
-export function patternCellKey(x: number, y: number): string {
+export function formatPatternCellKey(x: number, y: number): string {
   return `${x}:${y}`
 }
 
-export function relationshipOption(relationship: PatternRelationship): PatternRelationshipOption {
+export function getRelationshipOption(relationship: PatternRelationship): PatternRelationshipOption {
   return PATTERN_RELATIONSHIPS.find((option) => option.key === relationship)
     ?? PATTERN_RELATIONSHIPS[0]
 }
@@ -127,7 +127,7 @@ export function buildPatternHeatmap(
   relationship: PatternRelationship,
   outcome: PatternOutcome,
 ): PatternHeatmap {
-  const option = relationshipOption(relationship)
+  const option = getRelationshipOption(relationship)
   const selected = filterPatternRecords(records, outcome)
   const points: Array<{ x: number; y: number; record: SessionRecord }> = []
   let invalidCount = 0

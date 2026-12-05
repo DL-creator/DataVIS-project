@@ -1,10 +1,5 @@
 import type { ActionKind, SessionRecord } from '../types.js'
-
-const ACTION_KINDS: Record<string, ActionKind> = {
-  f: 'forward',
-  r: 'revisit',
-  b: 'back',
-}
+import { actionKindFromCode, parseArticleIds } from './sessionRecords.js'
 
 export interface LaneCell {
   index: number
@@ -31,16 +26,14 @@ export interface SessionComparison {
   firstDivergence: number | null
 }
 
-function parseIds(value: string): number[] {
-  return value.split(';').filter(Boolean).map(Number)
-}
+
 
 export function transitionKey(transition: TransitionRef): string {
   return `${transition.fromId}-${transition.toId}-${transition.kind}`
 }
 
 export function buildLane(record: SessionRecord, columnCount: number): Array<LaneCell | null> {
-  const articles = parseIds(record.rawStepArticles)
+  const articles = parseArticleIds(record.rawStepArticles)
   const codes = record.rawActionKinds.split('')
   return Array.from({ length: columnCount }, (_unused, index) => {
     const code = codes[index]
@@ -50,7 +43,7 @@ export function buildLane(record: SessionRecord, columnCount: number): Array<Lan
     const articleId = articles[index] ?? null
     return {
       index,
-      kind: ACTION_KINDS[code] ?? 'forward',
+      kind: actionKindFromCode(code),
       articleId: articleId === -1 ? null : articleId,
       distance: record.rawStepDistances[index] ?? null,
       revisit: code === 'r',
@@ -59,7 +52,7 @@ export function buildLane(record: SessionRecord, columnCount: number): Array<Lan
 }
 
 export function rawTransitions(record: SessionRecord): TransitionRef[] {
-  const articles = parseIds(record.rawStepArticles)
+  const articles = parseArticleIds(record.rawStepArticles)
   return record.rawActionKinds.split('').flatMap((code, index) => {
     const articleId = articles[index]
     if (articleId === undefined || articleId === -1) {
@@ -72,7 +65,7 @@ export function rawTransitions(record: SessionRecord): TransitionRef[] {
     return [{
       fromId,
       toId: articleId,
-      kind: ACTION_KINDS[code] ?? 'forward',
+      kind: actionKindFromCode(code),
     }]
   })
 }
@@ -82,8 +75,8 @@ function uniqueTransitions(record: SessionRecord): Map<string, TransitionRef> {
 }
 
 export function compareRecords(primary: SessionRecord, comparison: SessionRecord): SessionComparison {
-  const primaryArticles = new Set(parseIds(primary.effectivePath))
-  const comparisonArticles = new Set(parseIds(comparison.effectivePath))
+  const primaryArticles = new Set(parseArticleIds(primary.effectivePath))
+  const comparisonArticles = new Set(parseArticleIds(comparison.effectivePath))
   const primaryTransitions = uniqueTransitions(primary)
   const comparisonTransitions = uniqueTransitions(comparison)
 

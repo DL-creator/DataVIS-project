@@ -1,5 +1,6 @@
 import type { ArticleOption, FocusedTransition } from '../types'
 import type { LaneCell } from '../lib/sessionComparison'
+import { articleLabel, truncateText } from '../lib/sessionRecords'
 
 interface CompareLaneProps {
   title: string
@@ -21,8 +22,7 @@ function shortLabel(options: ArticleOption[], articleId: number | null): string 
   if (articleId === null) {
     return 'Back'
   }
-  const label = options[articleId]?.label ?? `Article ${articleId}`
-  return label.length > 15 ? `${label.slice(0, 14)}…` : label
+  return truncateText(articleLabel(options, articleId), 15)
 }
 
 export function CompareLane({
@@ -88,7 +88,7 @@ export function CompareLane({
               transitionFocused ? 'is-transition-focused' : '',
               index === stepIndex ? 'is-current' : '',
             ].filter(Boolean).join(' ')
-            const fullLabel = options[articleId ?? -1]?.label ?? 'Back click'
+            const fullLabel = articleLabel(options, articleId, 'Back click')
             return (
               <button
                 type="button"

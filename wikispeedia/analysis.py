@@ -7,9 +7,9 @@ from pathlib import Path
 from statistics import correlation, mean, median, quantiles
 from typing import Iterable
 
-from . import io, paths
-from .graph import load_links_set
-from .shortest_paths import ShortestPathMatrix
+from . import dataset_io, path_replay
+from .link_graph import load_link_pairs
+from .distance_matrix import DistanceMatrix
 
 SESSION_FILES = {
     'finished': 'paths_finished.tsv',
@@ -78,14 +78,14 @@ def _count_repeats(values: Iterable[str]) -> int:
 
 def summarize_sessions(data_root: Path | None = None) -> list[SessionMetrics]:
     """Measure path length, backtracking, revisits, and reconstruction flags."""
-    links_set = load_links_set(data_root)
-    articles = io.load_articles(data_root)
+    links_set = load_link_pairs(data_root)
+    articles = dataset_io.load_articles(data_root)
     sessions: list[SessionMetrics] = []
 
     for status, filename in SESSION_FILES.items():
-        for row in io.iter_rows(filename, data_root):
-            tokens = paths.path_tokens(row)
-            replay = paths.replay_tokens(tokens)
+        for row in dataset_io.iter_rows(filename, data_root):
+            tokens = path_replay.path_tokens(row)
+            replay = path_replay.replay_tokens(tokens)
             start = replay.article_tokens[0] if replay.article_tokens else ''
             end = replay.effective_path[-1] if replay.effective_path else ''
 
@@ -113,8 +113,8 @@ def summarize_sessions(data_root: Path | None = None) -> list[SessionMetrics]:
                     transition not in links_set
                     for transition in replay.forward_transitions
                 ),
-                starts_with_back_click=bool(tokens and tokens[0] == paths.BACK_CLICK),
-                ends_with_back_click=bool(tokens and tokens[-1] == paths.BACK_CLICK),
+                starts_with_back_click=bool(tokens and tokens[0] == path_replay.BACK_CLICK),
+                ends_with_back_click=bool(tokens and tokens[-1] == path_replay.BACK_CLICK),
                 start_known=start in articles,
                 target_known=target in articles,
                 visited_articles=replay.article_tokens,
@@ -153,7 +153,7 @@ def reconstruction_quality(sessions: Iterable[SessionMetrics]) -> dict[str, int]
 
 def add_distance_metrics(
     sessions: Iterable[SessionMetrics],
-    matrix: ShortestPathMatrix,
+    matrix: DistanceMatrix,
 ) -> list[SessionDistanceMetrics]:
     """Attach directed goal distances and guarded path-efficiency metrics."""
     results: list[SessionDistanceMetrics] = []
@@ -249,7 +249,7 @@ def degree_counts(data_root: Path | None = None) -> tuple[Counter, Counter]:
     """Return incoming and outgoing link counts per article."""
     incoming: Counter = Counter()
     outgoing: Counter = Counter()
-    for row in io.iter_rows('links.tsv', data_root):
+    for row in dataset_io.iter_rows('links.tsv', data_root):
         if len(row) > 1:
             outgoing[row[0]] += 1
             incoming[row[1]] += 1
@@ -274,8 +274,8 @@ def article_lengths(
     article_ids: Iterable[str] | None = None,
 ) -> dict[str, ArticleLength]:
     """Measure plaintext size without modifying or normalizing article files."""
-    root = text_root or io.get_text_root()
-    identifiers = article_ids if article_ids is not None else io.load_articles()
+    root = text_root or dataset_io.get_text_root()
+    identifiers = article_ids if article_ids is not None else dataset_io.load_articles()
     lengths: dict[str, ArticleLength] = {}
 
     for article in identifiers:

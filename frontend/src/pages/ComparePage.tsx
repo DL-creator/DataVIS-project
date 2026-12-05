@@ -4,7 +4,7 @@ import { ComparisonMetrics } from '../components/ComparisonMetrics'
 import { OverlapPanel } from '../components/OverlapPanel'
 import { PairSelector } from '../components/PairSelector'
 import { SuggestedPairs } from '../components/SuggestedPairs'
-import { DEFAULT_EXPLORE_FILTERS } from '../lib/explore'
+import { DEFAULT_EXPLORE_FILTERS } from '../lib/exploreSessions'
 import {
   buildLane,
   compareRecords,
@@ -21,6 +21,7 @@ import type {
   ShortestRouteReference,
   SuggestedPair,
 } from '../types'
+import { articleLabel } from '../lib/sessionRecords'
 
 interface ComparePageProps {
   options: ArticleOption[]
@@ -40,9 +41,7 @@ interface ComparePageProps {
 }
 
 function sessionPairLabel(record: SessionRecord, options: ArticleOption[]): string {
-  const start = options[record.start]?.label ?? `Article ${record.start}`
-  const target = options[record.target]?.label ?? `Article ${record.target}`
-  return `${start} → ${target}`
+  return `${articleLabel(options, record.start)} → ${articleLabel(options, record.target)}`
 }
 
 function sessionOptionLabel(
@@ -361,7 +360,7 @@ export function ComparePage({
                   <div className="panel-heading">
                     <div>
                       <p className="eyebrow">C7 · optional reference</p>
-                      <h2 id="route-reference-title">One verified shortest route</h2>
+                      <h2 id="route-reference-title">One shortest route</h2>
                     </div>
                     <span className="badge">
                       {route.verification === 'verified'
@@ -377,13 +376,14 @@ export function ComparePage({
                         className={articleId === focusedArticleId ? 'overlap-chip is-focused' : 'overlap-chip'}
                         onClick={() => onFocusArticle(articleId)}
                       >
-                        {options[articleId]?.label ?? `Article ${articleId}`}
+                        {articleLabel(options, articleId)}
                       </button>
                     ))}
                   </div>
                   <p className="footnote">
-                    This is a reference, never an observed aggregate route and never a substitute
-                    for either session.
+                    This BFS route is verified against the distance matrix. Other shortest routes
+                    may exist; this is a reference, never an observed route or a substitute for
+                    either session.
                   </p>
                 </section>
               ) : null}

@@ -3,19 +3,19 @@ import { ComparePage } from './pages/ComparePage'
 import { ExplorePage } from './pages/ExplorePage'
 import { PatternsPage } from './pages/PatternsPage'
 import {
-  buildPairCountIndex,
+  buildPairCountLookup,
   createArticleOptions,
   findArticleId,
-  resolveDefaultPair,
-  sessionsForPair,
-  suggestedPairs,
-} from './lib/pairs'
+  chooseDefaultPair,
+  filterSessionsByPair,
+  buildSuggestedPairs,
+} from './lib/articlePairs'
 import {
   DEFAULT_EXPLORE_FILTERS,
-  pairCountForPair,
-  shortestRouteForPair,
-} from './lib/explore'
-import type { AppData, AppPage, ExploreFilters, SelectionState } from './types'
+  findPairCount,
+  findShortestRoute,
+} from './lib/exploreSessions'
+import type { AppData, AppPage, ExploreFilters, SelectionState, SessionRecord } from './types'
 
 function pageFromHash(hash: string): AppPage {
   if (hash === '#/compare') {
@@ -57,7 +57,7 @@ export default function App() {
         if (!active) {
           return
         }
-        if (json.schemaVersion !== 3) {
+        if (json.schemaVersion !== 4) {
           throw new Error(`Unsupported data schema: ${json.schemaVersion}`)
         }
         setData(json)
@@ -83,27 +83,27 @@ export default function App() {
     [data],
   )
   const pairCountsIndex = useMemo(
-    () => data ? buildPairCountIndex(data.pairCounts) : new Map<string, number>(),
+    () => data ? buildPairCountLookup(data.pairCounts) : new Map<string, number>(),
     [data],
   )
   const currentPairCount = useMemo(
     () => data
-      ? pairCountForPair(data.pairCounts, selection.startId, selection.targetId)
+      ? findPairCount(data.pairCounts, selection.startId, selection.targetId)
       : null,
     [data, selection.startId, selection.targetId],
   )
   const currentRecords = useMemo(
-    () => data ? sessionsForPair(data.records, selection.startId, selection.targetId) : [],
+    () => data ? filterSessionsByPair(data.records, selection.startId, selection.targetId) : [],
     [data, selection.startId, selection.targetId],
   )
   const currentRoute = useMemo(
     () => data
-      ? shortestRouteForPair(data.shortestRoutes, selection.startId, selection.targetId)
+      ? findShortestRoute(data.shortestRoutes, selection.startId, selection.targetId)
       : null,
     [data, selection.startId, selection.targetId],
   )
   const suggestions = useMemo(
-    () => suggestedPairs(options, pairCountsIndex),
+    () => buildSuggestedPairs(options, pairCountsIndex),
     [options, pairCountsIndex],
   )
 
@@ -113,7 +113,7 @@ export default function App() {
     }
     const startId = findArticleId(options, 'Bird')
     const targetId = findArticleId(options, 'Great_white_shark')
-    const fallback = resolveDefaultPair(options, pairCountsIndex)
+    const fallback = chooseDefaultPair(options, pairCountsIndex)
     const chosen = startId !== null && targetId !== null && pairCountsIndex.has(`${startId}-${targetId}`)
       ? { startId, targetId }
       : fallback
@@ -167,6 +167,19 @@ export default function App() {
       stepIndex: null,
     }))
     navigate('compare')
+  }
+
+  function sendSessionToExplore(record: SessionRecord) {
+    setSelection((previous) => ({
+      ...previous,
+      startId: record.start,
+      targetId: record.target,
+      primarySessionId: record.id,
+      comparisonSessionId: null,
+      focusedArticleId: null,
+      stepIndex: null,
+    }))
+    navigate('explore')
   }
 
   function changeFilters(filters: ExploreFilters) {
@@ -255,6 +268,11 @@ export default function App() {
               pairCounts={data.pairCounts}
               route={currentRoute}
               records={currentRecords}
+              articleIdentifiers={data.articles}
+              articleOutDegree={data.articleOutDegree}
+              articleOutLinks={data.articleOutLinks}
+              articleCategories={data.articleCategories}
+              articleTextWordCount={data.articleTextWordCount}
               minSupport={data.exploreConfig.minSummarySupport}
               onChangePair={changePair}
               onChangeFilters={changeFilters}
@@ -284,6 +302,9 @@ export default function App() {
             <PatternsPage
               options={options}
               records={data.records}
+              selection={selection}
+              onSendSessionToExplore={sendSessionToExplore}
+              onSendSessionToCompare={sendSessionToCompare}
             />
           )
         ) : null}

@@ -1,7 +1,7 @@
 import unittest
 
-from wikispeedia.shortest_paths import ShortestPathMatrix
-from wikispeedia.shortest_routes import bfs_parents, bfs_route, build_adjacency
+from wikispeedia.distance_matrix import DistanceMatrix
+from wikispeedia.bfs_routes import bfs_parents, bfs_route, build_adjacency
 
 
 class ShortestRouteTests(unittest.TestCase):
@@ -26,7 +26,7 @@ class ShortestRouteTests(unittest.TestCase):
         self.assertEqual(route, ('A', 'B', 'D'))
 
     def test_route_length_matches_precomputed_matrix(self) -> None:
-        matrix = ShortestPathMatrix(
+        matrix = DistanceMatrix(
             articles=('A', 'B', 'C', 'D', 'E'),
             rows=('01123', '_0_12', '__012', '___01', '____0'),
             index={name: index for index, name in enumerate(('A', 'B', 'C', 'D', 'E'))},
@@ -37,7 +37,7 @@ class ShortestRouteTests(unittest.TestCase):
         self.assertEqual(matrix.distance('A', 'E'), len(route or ()) - 1)
 
     def test_unreachable_and_zero_length_routes(self) -> None:
-        matrix = ShortestPathMatrix(
+        matrix = DistanceMatrix(
             articles=('A', 'E', 'X'),
             rows=('0__', '_0_', '__0'),
             index={name: index for index, name in enumerate(('A', 'E', 'X'))},

@@ -4,7 +4,7 @@ from collections import defaultdict, deque
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from .graph import load_links_set
+from .link_graph import load_link_pairs
 
 Adjacency = Mapping[str, tuple[str, ...]]
 Parents = dict[str, str | None]
@@ -15,7 +15,7 @@ def build_adjacency(
     data_root: Path | None = None,
 ) -> dict[str, tuple[str, ...]]:
     """Return a deterministic adjacency list for directed links."""
-    pairs = load_links_set(data_root) if links is None else links
+    pairs = load_link_pairs(data_root) if links is None else links
     grouped: dict[str, set[str]] = defaultdict(set)
     for source, target in pairs:
         grouped[source].add(target)

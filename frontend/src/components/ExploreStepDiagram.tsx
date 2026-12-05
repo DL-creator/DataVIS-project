@@ -1,22 +1,66 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { MouseEvent as ReactMouseEvent } from 'react'
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+} from 'react'
 import { select, zoom, zoomIdentity } from 'd3'
 import type { ZoomBehavior, ZoomTransform } from 'd3'
-import { orderStepColumnsByBarycenter } from '../lib/exploreGraph'
+import { orderStepColumnsByBarycenter } from '../lib/navigationGraph'
+import { ExploreNodeInspector } from './ExploreNodeInspector'
+import { ExploreSessionInspector } from './ExploreSessionInspector'
+import {
+  MINIMAP_MAX_HEIGHT,
+  MINIMAP_MAX_WIDTH,
+  centeredTransform,
+  fitTransform,
+  initialTransform,
+  minimapGeometry,
+  minimapPointToWorld,
+  panTransform,
+  shouldShowMinimap,
+  viewportRectInMinimap,
+} from '../lib/navigationViewport'
+import { articleLabel, truncateText } from '../lib/sessionRecords'
+import {
+  COMPLETION_RATE_DOMAIN,
+  DEFAULT_NODE_COLOR_PALETTE,
+  edgeLegendSamples,
+  edgeWidth,
+  NODE_COLOR_MODE_OPTIONS,
+  NODE_COLOR_PALETTE_OPTIONS,
+  NODE_MISSING_COLOR,
+  nodeColorFromFraction,
+  nodeColorFraction,
+  nodeColorLegend,
+  readStoredNodeColorPalette,
+  readableNodeLabelColors,
+  storeNodeColorPalette,
+} from '../lib/visualEncoding'
+import type { NodeColorMode, NodeColorPalette } from '../lib/visualEncoding'
 import type {
   ArticleOption,
-  ExploreStepData,
+  NavigationStepData,
+  SessionRecord,
+  SessionStatus,
   StepLinkStats,
   StepNodeStats,
 } from '../types'
 
 interface ExploreStepDiagramProps {
-  data: ExploreStepData
+  data: NavigationStepData
   options: ArticleOption[]
+  records: SessionRecord[]
   startId: number | null
   targetId: number | null
   primarySessionId: string | null
   focusedArticleId: number | null
+  statusFilter: SessionStatus[]
+  outDegreeDomainMax: number
+  articleIdentifiers: string[]
+  articleOutLinks: Array<string[] | null>
+  articleCategories: Array<string[] | null>
+  articleTextWordCount: Array<number | null>
   onFocusArticle: (articleId: number | null) => void
   onSelectSession: (sessionId: string) => void
   onSendSessionToCompare: (sessionId: string) => void
@@ -43,31 +87,6 @@ const ROW_HEIGHT = 58
 const HEADER_HEIGHT = 46
 const NODE_WIDTH = 120
 const NODE_HEIGHT = 34
-const DARKNESS_LEVELS = 6
-const DARKNESS_MIN_OPACITY = 0.01
-const DARKNESS_MAX_OPACITY = 0.5
-const DARKNESS_STEP = (DARKNESS_MAX_OPACITY - DARKNESS_MIN_OPACITY) / (DARKNESS_LEVELS - 1)
-const EDGE_MIN_WIDTH = 1.4
-const EDGE_MAX_WIDTH = 5
-
-function truncateLabel(label: string, maximum = 17): string {
-  return label.length > maximum ? `${label.slice(0, maximum - 1)}…` : label
-}
-
-function articleLabel(options: ArticleOption[], articleId: number): string {
-  return options.find((option) => option.id === articleId)?.label ?? String(articleId)
-}
-
-function ratioFor(value: number, maximum: number): number {
-  if (maximum <= 1) {
-    return 0
-  }
-  return Math.max(0, Math.min(1, (value - 1) / (maximum - 1)))
-}
-
-function edgeWidth(sessionCount: number, maximum: number): number {
-  return EDGE_MIN_WIDTH + Math.sqrt(ratioFor(sessionCount, maximum)) * (EDGE_MAX_WIDTH - EDGE_MIN_WIDTH)
-}
 
 function linkPath(link: StepLinkStats, positions: Map<string, Position>): string {
   const source = positions.get(link.fromKey)
@@ -82,34 +101,41 @@ function linkPath(link: StepLinkStats, positions: Map<string, Position>): string
   return `M ${startX.toFixed(1)} ${startY.toFixed(1)} L ${endX.toFixed(1)} ${endY.toFixed(1)}`
 }
 
-function fitTransform(layout: { width: number; height: number }, width: number, height: number): ZoomTransform {
-  if (width <= 0 || height <= 0 || layout.width <= 0 || layout.height <= 0) {
-    return zoomIdentity
-  }
-  const scale = Math.min(1.25, Math.max(0.05, Math.min(width / layout.width, height / layout.height) * 0.98))
-  return zoomIdentity
-    .translate((width - layout.width * scale) / 2, (height - layout.height * scale) / 2)
-    .scale(scale)
+function currentZoomTransform(
+  svg: SVGSVGElement,
+  fallback: ZoomTransform,
+): ZoomTransform {
+  return (select(svg).property('__zoom') as ZoomTransform | undefined) ?? fallback
 }
 
-function initialTransform(layout: { width: number; height: number }, width: number, height: number): ZoomTransform {
-  const fitted = fitTransform(layout, width, height)
-  if (fitted.k === zoomIdentity.k) {
-    return fitted
+function formatFilteredSessionShare(sessionCount: number, totalSessions: number): string {
+  const percentage = totalSessions > 0 ? (sessionCount / totalSessions) * 100 : 0
+  return `${percentage.toFixed(1)}% of filtered sessions`
+}
+
+function completionFilterNotice(statusFilter: SessionStatus[]): string | null {
+  if (statusFilter.length !== 1) {
+    return null
   }
-  const scale = Math.min(1.25, fitted.k * 1.3)
-  return zoomIdentity
-    .translate(width / 2 - (layout.width * scale) / 2, height / 2 - (layout.height * scale) / 2)
-    .scale(scale)
+  return statusFilter[0] === 'finished'
+    ? 'Status filter keeps finished sessions only, so completion is always 100%.'
+    : 'Status filter keeps unfinished sessions only, so completion is always 0%.'
 }
 
 export function ExploreStepDiagram({
   data,
   options,
+  records,
   startId,
   targetId,
   primarySessionId,
   focusedArticleId,
+  statusFilter,
+  outDegreeDomainMax,
+  articleIdentifiers,
+  articleOutLinks,
+  articleCategories,
+  articleTextWordCount,
   onFocusArticle,
   onSelectSession,
   onSendSessionToCompare,
@@ -118,6 +144,9 @@ export function ExploreStepDiagram({
   const containerRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
   const zoomRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null)
+  const userNavigatedRef = useRef(false)
+  const pairRef = useRef<string | null>(null)
+  const minimapDraggingRef = useRef(false)
   const [size, setSize] = useState({ width: 960, height: 560 })
   const [transform, setTransform] = useState<ZoomTransform>(zoomIdentity)
   const [highlightedSessionId, setHighlightedSessionId] = useState<string | null>(primarySessionId)
@@ -127,9 +156,65 @@ export function ExploreStepDiagram({
   const [hoveredNode, setHoveredNode] = useState<StepNodeStats | null>(null)
   const [hoveredLink, setHoveredLink] = useState<StepLinkStats | null>(null)
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
+  const [showMinimap, setShowMinimap] = useState(true)
+  const [colorMode, setColorMode] = useState<NodeColorMode>('frequency')
+  const [colorPalette, setColorPalette] = useState<NodeColorPalette>(() => (
+    typeof window === 'undefined'
+      ? DEFAULT_NODE_COLOR_PALETTE
+      : readStoredNodeColorPalette(window.localStorage)
+  ))
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return
+    }
+    storeNodeColorPalette(window.localStorage, colorPalette)
+  }, [colorPalette])
 
   const maxNodeSessions = Math.max(1, ...data.nodes.map((node) => node.sessionCount))
   const maxLinkSessions = Math.max(1, ...data.links.map((link) => link.sessionCount))
+  const distanceDomainMax = data.nodes.reduce((maximum, node) => (
+    node.distanceToTarget !== null ? Math.max(maximum, node.distanceToTarget) : maximum
+  ), 0)
+  const distanceHasMissing = data.nodes.some((node) => node.distanceToTarget === null)
+  const outDegreeHasMissing = data.nodes.some((node) => node.outDegree === null)
+
+  const colorDomainMax = colorMode === 'frequency'
+    ? maxNodeSessions
+    : colorMode === 'distance'
+      ? distanceDomainMax
+      : colorMode === 'outDegree'
+        ? outDegreeDomainMax
+        : COMPLETION_RATE_DOMAIN.max
+  const colorHasMissing = colorMode === 'distance'
+    ? distanceHasMissing
+    : colorMode === 'outDegree'
+      ? outDegreeHasMissing
+      : false
+  const completionFilterMessage = completionFilterNotice(statusFilter)
+  const colorLegend = useMemo(
+    () => nodeColorLegend(colorMode, colorDomainMax, colorHasMissing),
+    [colorMode, colorDomainMax, colorHasMissing],
+  )
+  const colorLegendAria = [
+    `Node color encodes ${colorLegend.title.toLowerCase()}`,
+    colorLegend.mappingLabel,
+    `domain ${colorLegend.minLabel} to ${colorLegend.maxLabel}`,
+    colorLegend.unit === '%' ? '' : colorLegend.unit,
+    colorLegend.missingLabel ? `Missing: ${colorLegend.missingLabel}` : '',
+  ].filter(Boolean).join(', ')
+
+  const nodeLegendGradient = useMemo(() => {
+    const stops = Array.from({ length: 11 }, (_, index) => {
+      const fraction = index / 10
+      return `${nodeColorFromFraction(colorPalette, fraction)} ${(fraction * 100).toFixed(0)}%`
+    })
+    return `linear-gradient(to right, ${stops.join(', ')})`
+  }, [colorPalette])
+  const edgeSamples = useMemo(
+    () => edgeLegendSamples(maxLinkSessions),
+    [maxLinkSessions],
+  )
 
   const layout = useMemo(() => {
     const orderedColumns = orderStepColumnsByBarycenter(data.columns, data.links)
@@ -153,6 +238,26 @@ export function ExploreStepDiagram({
     }
   }, [data.columns, data.links])
 
+  const pairKey = `${startId ?? -1}:${targetId ?? -1}`
+  const minimapJustified = shouldShowMinimap(layout, size)
+  const minimapVisible = showMinimap && minimapJustified
+  const minimap = useMemo(
+    () => minimapGeometry(layout, MINIMAP_MAX_WIDTH, MINIMAP_MAX_HEIGHT),
+    [layout],
+  )
+  const minimapViewport = useMemo(
+    () => (
+      minimapVisible
+        ? viewportRectInMinimap(transform, size, layout, minimap)
+        : null
+    ),
+    [minimapVisible, transform, size, layout, minimap],
+  )
+  const recordById = useMemo(
+    () => new Map(records.map((record) => [record.id, record])),
+    [records],
+  )
+
   const inspectedNode = useMemo(
     () => data.nodes.find((node) => node.key === selectedNodeKey) ?? null,
     [data.nodes, selectedNodeKey],
@@ -165,6 +270,11 @@ export function ExploreStepDiagram({
     () => inspectedNode?.sessionIds ?? inspectedLink?.sessionIds ?? [],
     [inspectedNode, inspectedLink],
   )
+  const inspectedSessionTitle = inspectedNode
+    ? `Sessions at ${articleLabel(options, inspectedNode.articleId)}, step ${inspectedNode.step}`
+    : inspectedLink
+      ? `Sessions on ${articleLabel(options, inspectedLink.fromArticleId)} → ${articleLabel(options, inspectedLink.toArticleId)}`
+      : null
   const inspectedSessionSet = useMemo(
     () => new Set(inspectedSessionIds),
     [inspectedSessionIds],
@@ -182,6 +292,10 @@ export function ExploreStepDiagram({
     () => new Set(highlightedPath?.linkKeys ?? []),
     [highlightedPath],
   )
+  const highlightedPathComplete = highlightedPath?.isComplete ?? true
+  const lastVisibleStep = data.columns.length > 0
+    ? data.columns[data.columns.length - 1].step
+    : 0
 
   useEffect(() => {
     const element = containerRef.current
@@ -204,8 +318,13 @@ export function ExploreStepDiagram({
       return
     }
     const behavior = zoom<SVGSVGElement, unknown>()
-      .scaleExtent([0.2, 4])
-      .on('zoom', (event) => setTransform(event.transform))
+      .scaleExtent([0.000001, 4])
+      .on('zoom', (event) => {
+        if (event.sourceEvent) {
+          userNavigatedRef.current = true
+        }
+        setTransform(event.transform)
+      })
     zoomRef.current = behavior
     select(svg).call(behavior)
     return () => {
@@ -217,15 +336,26 @@ export function ExploreStepDiagram({
   useEffect(() => {
     const svg = svgRef.current
     const behavior = zoomRef.current
-    if (!svg || !behavior) {
+    if (!svg || !behavior || size.width <= 0 || size.height <= 0) {
       return
     }
-    select(svg).call(behavior.transform, initialTransform(layout, size.width, size.height))
-  }, [layout, size.width, size.height])
+    const pairChanged = pairRef.current !== pairKey
+    if (pairChanged) {
+      userNavigatedRef.current = false
+      pairRef.current = pairKey
+    }
+    if (pairChanged || !userNavigatedRef.current) {
+      select(svg).call(behavior.transform, initialTransform(layout, size.width, size.height))
+    }
+  }, [layout, size.width, size.height, pairKey])
 
   useEffect(() => {
-    setSelectedNodeKey(null)
-    setSelectedLinkKey(null)
+    setSelectedNodeKey((current) => (
+      current && data.nodes.some((node) => node.key === current) ? current : null
+    ))
+    setSelectedLinkKey((current) => (
+      current && data.links.some((link) => link.key === current) ? current : null
+    ))
     setIsSessionListOpen(false)
     setHoveredNode(null)
     setHoveredLink(null)
@@ -236,10 +366,52 @@ export function ExploreStepDiagram({
     setHighlightedSessionId(primarySessionId)
   }, [primarySessionId])
 
-  function darknessOpacity(sessionCount: number): number {
-    const ratio = ratioFor(sessionCount, maxNodeSessions)
-    const level = Math.min(DARKNESS_LEVELS - 1, Math.floor(ratio * DARKNESS_LEVELS))
-    return DARKNESS_MIN_OPACITY + level * DARKNESS_STEP
+  function nodeEncodedValue(node: StepNodeStats): number | null {
+    switch (colorMode) {
+      case 'frequency':
+        return node.sessionCount
+      case 'distance':
+        return node.distanceToTarget
+      case 'outDegree':
+        return node.outDegree
+      case 'completion':
+        return node.completionRate
+    }
+  }
+
+  function nodeFill(node: StepNodeStats): string {
+    const fraction = nodeColorFraction(colorMode, nodeEncodedValue(node), colorDomainMax)
+    return nodeColorFromFraction(colorPalette, fraction)
+  }
+
+  function nodeColorTooltipLines(node: StepNodeStats): string[] {
+    switch (colorMode) {
+      case 'frequency':
+        return [
+          `Color: Visit frequency — ${node.sessionCount.toLocaleString()} distinct sessions (square-root scaling)`,
+        ]
+      case 'distance':
+        return [
+          node.distanceToTarget === null
+            ? 'Color: Distance to target — unreachable / unavailable (linear scaling)'
+            : `Color: Distance to target — ${node.distanceToTarget.toLocaleString()} steps (linear scaling)`,
+        ]
+      case 'outDegree':
+        return [
+          node.outDegree === null
+            ? 'Color: Article out-degree — unknown (square-root scaling)'
+            : `Color: Article out-degree — ${node.outDegree.toLocaleString()} outgoing links (square-root scaling)`,
+        ]
+      case 'completion': {
+        const lines = [
+          `Color: Session completion rate — ${(node.completionRate * 100).toFixed(1)}% (${node.completionFinishedCount.toLocaleString()} / ${node.sessionCount.toLocaleString()} sessions; fixed 0–100% domain)`,
+        ]
+        if (completionFilterMessage) {
+          lines.push(completionFilterMessage)
+        }
+        return lines
+      }
+    }
   }
 
   function clearTooltip() {
@@ -267,11 +439,13 @@ export function ExploreStepDiagram({
   }
 
   function nodeIsActive(node: StepNodeStats): boolean {
-    if (highlightedPath) {
-      return highlightedNodes.has(node.key)
+    if (highlightedPath && highlightedNodes.has(node.key)) {
+      return true
     }
     if (inspectedSessionSet.size > 0) {
-      return node.sessionIds.some((sessionId) => inspectedSessionSet.has(sessionId))
+      if (node.sessionIds.some((sessionId) => inspectedSessionSet.has(sessionId))) {
+        return true
+      }
     }
     if (hoveredLink) {
       return hoveredLink.fromKey === node.key || hoveredLink.toKey === node.key
@@ -286,11 +460,13 @@ export function ExploreStepDiagram({
   }
 
   function linkIsActive(link: StepLinkStats): boolean {
-    if (highlightedPath) {
-      return highlightedLinks.has(link.key)
+    if (highlightedPath && highlightedLinks.has(link.key)) {
+      return true
     }
     if (inspectedSessionSet.size > 0) {
-      return link.sessionIds.some((sessionId) => inspectedSessionSet.has(sessionId))
+      if (link.sessionIds.some((sessionId) => inspectedSessionSet.has(sessionId))) {
+        return true
+      }
     }
     if (hoveredLink) {
       return hoveredLink.key === link.key
@@ -327,6 +503,7 @@ export function ExploreStepDiagram({
     if (!svg || !behavior) {
       return
     }
+    userNavigatedRef.current = true
     select(svg).transition().duration(180).call(behavior.scaleBy, factor)
   }
 
@@ -336,6 +513,7 @@ export function ExploreStepDiagram({
     if (!svg || !behavior) {
       return
     }
+    userNavigatedRef.current = true
     select(svg).transition().duration(220).call(behavior.transform, fitTransform(layout, size.width, size.height))
   }
 
@@ -345,7 +523,120 @@ export function ExploreStepDiagram({
     if (!svg || !behavior) {
       return
     }
+    userNavigatedRef.current = true
     select(svg).transition().duration(220).call(behavior.transform, initialTransform(layout, size.width, size.height))
+  }
+
+  function panBy(dx: number, dy: number) {
+    const svg = svgRef.current
+    const behavior = zoomRef.current
+    if (!svg || !behavior) {
+      return
+    }
+    userNavigatedRef.current = true
+    const current = currentZoomTransform(svg, transform)
+    select(svg).transition().duration(90).call(behavior.transform, panTransform(current, dx, dy))
+  }
+
+  function handleKeyDown(event: ReactKeyboardEvent<SVGSVGElement>) {
+    if (event.defaultPrevented) {
+      return
+    }
+    const panStep = 60
+    switch (event.key) {
+      case 'ArrowLeft':
+        event.preventDefault()
+        panBy(panStep, 0)
+        break
+      case 'ArrowRight':
+        event.preventDefault()
+        panBy(-panStep, 0)
+        break
+      case 'ArrowUp':
+        event.preventDefault()
+        panBy(0, panStep)
+        break
+      case 'ArrowDown':
+        event.preventDefault()
+        panBy(0, -panStep)
+        break
+      case '+':
+      case '=':
+        event.preventDefault()
+        zoomBy(1.25)
+        break
+      case '-':
+      case '_':
+        event.preventDefault()
+        zoomBy(1 / 1.25)
+        break
+      case 'f':
+      case 'F':
+        event.preventDefault()
+        fitView()
+        break
+      case '0':
+        event.preventDefault()
+        resetView()
+        break
+      case 'Escape':
+        event.preventDefault()
+        clearSelection()
+        break
+      default:
+        break
+    }
+  }
+
+  function minimapCoordinatesFor(event: ReactPointerEvent<SVGSVGElement>) {
+    const rect = event.currentTarget.getBoundingClientRect()
+    return minimapPointToWorld(
+      { x: event.clientX - rect.left, y: event.clientY - rect.top },
+      minimap,
+      layout,
+    )
+  }
+
+  function navigateFromMinimap(
+    event: ReactPointerEvent<SVGSVGElement>,
+    duration: number,
+  ) {
+    const svg = svgRef.current
+    const behavior = zoomRef.current
+    if (!svg || !behavior) {
+      return
+    }
+    userNavigatedRef.current = true
+    const world = minimapCoordinatesFor(event)
+    const current = currentZoomTransform(svg, transform)
+    const next = centeredTransform(world, current.k, { width: size.width, height: size.height })
+    select(svg).transition().duration(duration).call(behavior.transform, next)
+  }
+
+  function handleMinimapPointerDown(event: ReactPointerEvent<SVGSVGElement>) {
+    event.preventDefault()
+    event.stopPropagation()
+    minimapDraggingRef.current = true
+    event.currentTarget.setPointerCapture(event.pointerId)
+    navigateFromMinimap(event, 120)
+  }
+
+  function handleMinimapPointerMove(event: ReactPointerEvent<SVGSVGElement>) {
+    if (!minimapDraggingRef.current) {
+      return
+    }
+    event.preventDefault()
+    navigateFromMinimap(event, 0)
+  }
+
+  function handleMinimapPointerUp(event: ReactPointerEvent<SVGSVGElement>) {
+    if (!minimapDraggingRef.current) {
+      return
+    }
+    minimapDraggingRef.current = false
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
   }
 
   return (
@@ -356,41 +647,106 @@ export function ExploreStepDiagram({
             <span><i className="legend-line legend-forward" /> Forward transition</span>
             <span><i className="legend-line legend-revisit" /> Revisit transition</span>
             <span><i className="legend-line legend-back" /> Browser back click</span>
-            <span><i className="legend-line legend-highlight" /> Highlighted path</span>
+            <span><i className="legend-line legend-highlight" /> Selected route</span>
           </div>
           <div className="legend-row">
             <span><i className="legend-dot legend-start" /> Start</span>
             <span><i className="legend-dot legend-target" /> Target</span>
-            <span><i className="legend-dot legend-revisit-node" /> Revisit</span>
-            <span><i className="legend-dot legend-back-node" /> Backtrack</span>
-            <span className="legend-edge-scale" aria-label="Edge thickness by distinct sessions">
-              <span className="legend-scale-title">Edge sessions</span>
-              <i className="legend-edge-thin" />
-              <i className="legend-edge-thick" />
-              <small>{maxLinkSessions}</small>
+            <span><i className="legend-dot legend-revisit-node" /> Revisited article</span>
+            <span><i className="legend-dot legend-back-node" /> Backtrack arrival</span>
+            <span className="legend-edge-scale" aria-label="Continuous edge thickness by distinct sessions">
+              <span className="legend-scale-title">Edge sessions (√)</span>
+              {edgeSamples.map((sample) => (
+                <span key={sample.count} className="legend-edge-sample">
+                  <i style={{ borderTopWidth: `${sample.width.toFixed(2)}px` }} />
+                  <small>{sample.count}</small>
+                </span>
+              ))}
             </span>
-            <span className="legend-scale" aria-label={`Node color by distinct sessions, 1 to ${maxNodeSessions}`}>
-              <span className="legend-scale-title">Sessions at node</span>
-              <small>1</small>
-              <i
-                className="legend-gradient"
-                style={{
-                  background: `linear-gradient(to right, rgba(43, 108, 176, ${DARKNESS_MIN_OPACITY}), rgba(43, 108, 176, ${DARKNESS_MAX_OPACITY}))`,
-                }}
-              />
-              <small>{maxNodeSessions}</small>
+            <span
+              className="legend-scale"
+              aria-label={colorLegendAria}
+            >
+              <span className="legend-scale-title">
+                {colorLegend.title}
+                {' '}
+                ({colorLegend.mapping === 'sqrt' ? '√' : 'linear'})
+              </span>
+              {colorLegend.domainMax > colorLegend.domainMin ? (
+                <>
+                  <small>{colorLegend.minLabel}</small>
+                  <i className="legend-gradient" style={{ background: nodeLegendGradient }} />
+                  <small>{colorLegend.maxLabel}</small>
+                </>
+              ) : (
+                <>
+                  <i
+                    className="legend-gradient is-single"
+                    style={{ background: nodeColorFromFraction(colorPalette, 0) }}
+                  />
+                  <small>
+                    {colorLegend.minLabel}
+                    {' '}
+                    {colorLegend.unit}
+                  </small>
+                </>
+              )}
+              {colorLegend.missingLabel ? (
+                <span className="legend-missing">
+                  <i style={{ background: NODE_MISSING_COLOR }} />
+                  <small>{colorLegend.missingLabel}</small>
+                </span>
+              ) : null}
             </span>
+            {colorMode === 'completion' && completionFilterMessage ? (
+              <span className="legend-filter-note">{completionFilterMessage}</span>
+            ) : null}
           </div>
         </div>
 
         <div className="panel-heading graph-heading">
-          <div className="step-diagram-toolbar" aria-label="Diagram controls">
-            <button type="button" className="secondary-button" onClick={() => zoomBy(1.3)} aria-label="Zoom in">+</button>
-            <button type="button" className="secondary-button" onClick={() => zoomBy(1 / 1.3)} aria-label="Zoom out">−</button>
-            <button type="button" className="secondary-button" onClick={fitView}>Fit</button>
-            <button type="button" className="secondary-button" onClick={resetView}>Reset</button>
-            <button type="button" className="text-button" onClick={clearSelection}>Clear</button>
-          </div>
+            <div className="step-diagram-toolbar" aria-label="Diagram controls">
+              <label className="color-mode-control">
+                <span>Color nodes by</span>
+                <select
+                  value={colorMode}
+                  onChange={(event) => setColorMode(event.target.value as NodeColorMode)}
+                  aria-label="Color nodes by"
+                >
+                  {NODE_COLOR_MODE_OPTIONS.map((option) => (
+                    <option key={option.mode} value={option.mode}>{option.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="color-mode-control">
+                <span>Color scheme</span>
+                <select
+                  value={colorPalette}
+                  onChange={(event) => setColorPalette(event.target.value as NodeColorPalette)}
+                  aria-label="Color scheme"
+                >
+                  {NODE_COLOR_PALETTE_OPTIONS.map((option) => (
+                    <option key={option.palette} value={option.palette}>{option.label}</option>
+                  ))}
+                </select>
+              </label>
+              <button type="button" className="secondary-button" onClick={() => zoomBy(1.3)} aria-label="Zoom in">+</button>
+              <button type="button" className="secondary-button" onClick={() => zoomBy(1 / 1.3)} aria-label="Zoom out">−</button>
+              <button type="button" className="secondary-button" onClick={fitView} title="Fit the whole diagram into view">Fit</button>
+              <button type="button" className="secondary-button" onClick={resetView} title="Reset to the readable initial viewport">Reset</button>
+              {minimapJustified ? (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  aria-pressed={showMinimap}
+                  onClick={() => setShowMinimap((current) => !current)}
+                  title="Show or hide the overview minimap"
+                >
+                  Minimap
+                </button>
+              ) : null}
+              <button type="button" className="text-button" onClick={clearSelection} title="Clear selection and return to the overview">Clear</button>
+            </div>
         </div>
       </div>
 
@@ -402,7 +758,9 @@ export function ExploreStepDiagram({
           height={size.height}
           viewBox={`0 0 ${size.width} ${size.height}`}
           role="img"
-          aria-label="Step-aligned diagram of recorded navigation paths"
+          tabIndex={0}
+          aria-label="Step-aligned diagram of recorded navigation paths. Drag to pan, scroll to zoom, arrow keys to pan, plus and minus to zoom, F to fit, 0 to reset, Escape to clear selection."
+          onKeyDown={handleKeyDown}
           onClick={() => {
             setHoveredNode(null)
             setHoveredLink(null)
@@ -447,10 +805,11 @@ export function ExploreStepDiagram({
                 return null
               }
               const width = edgeWidth(link.sessionCount, maxLinkSessions)
+              const isHighlighted = highlightedLinks.has(link.key)
               return (
                 <g
                   key={link.key}
-                  className={`step-link is-${link.kind}${active ? '' : ' is-dim'}`}
+                  className={`step-link is-${link.kind}${isHighlighted ? ' is-highlighted' : ''}${active ? '' : ' is-dim'}`}
                 >
                   <path
                     className="step-link-hit"
@@ -468,7 +827,8 @@ export function ExploreStepDiagram({
                             ? 'Revisit hyperlink click'
                             : 'Forward hyperlink click',
                         [
-                          `${link.sessionCount.toLocaleString()} distinct sessions`,
+                          `${link.sessionCount.toLocaleString()} distinct sessions`
+                            + ` (${formatFilteredSessionShare(link.sessionCount, data.totalSessions)})`,
                           `${link.traversalCount.toLocaleString()} recorded traversals`,
                           `Steps ${link.fromStep} → ${link.toStep}`,
                         ],
@@ -489,6 +849,13 @@ export function ExploreStepDiagram({
                       onFocusArticle(link.toArticleId)
                     }}
                   />
+                  {isHighlighted ? (
+                    <path
+                      className="step-link-highlight"
+                      d={path}
+                      strokeWidth={width + 4}
+                    />
+                  ) : null}
                   <path
                     className="step-link-line"
                     d={path}
@@ -506,6 +873,9 @@ export function ExploreStepDiagram({
               }
               const active = nodeIsActive(node)
               const role = node.articleId === startId ? 'S' : node.articleId === targetId ? 'T' : null
+              const fill = nodeFill(node)
+              const labelColors = readableNodeLabelColors(fill)
+              const colorLines = nodeColorTooltipLines(node)
               const classes = [
                 'step-node',
                 node.sessionCount > 1 ? 'is-shared' : '',
@@ -536,9 +906,11 @@ export function ExploreStepDiagram({
                       articleLabel(options, node.articleId),
                       `Step ${node.step}`,
                       [
-                        `${node.sessionCount.toLocaleString()} distinct sessions`,
+                        `${node.sessionCount.toLocaleString()} distinct sessions`
+                          + ` (${formatFilteredSessionShare(node.sessionCount, data.totalSessions)})`,
                         `${node.visitCount.toLocaleString()} visits`,
                         `${node.arrivalKinds.forward} forward, ${node.revisitCount} revisit, ${node.backArrivalCount} back arrivals`,
+                        ...colorLines,
                       ],
                     )
                   }}
@@ -553,15 +925,25 @@ export function ExploreStepDiagram({
                     width={position.width}
                     height={position.height}
                     rx={7}
-                    fill={`rgba(43, 108, 176, ${darknessOpacity(node.sessionCount).toFixed(3)})`}
+                    fill={fill}
                   />
                   {role ? (
-                    <text className="step-node-role" x={position.x + 6} y={position.y + 13}>
+                    <text
+                      className="step-node-role"
+                      x={position.x + 6}
+                      y={position.y + 13}
+                      style={{ fill: labelColors.fill, stroke: labelColors.halo }}
+                    >
                       {role}
                     </text>
                   ) : null}
-                  <text className="step-node-label" x={position.x + (role ? 20 : 9)} y={position.y + 22}>
-                    {truncateLabel(articleLabel(options, node.articleId))}
+                  <text
+                    className="step-node-label"
+                    x={position.x + (role ? 20 : 9)}
+                    y={position.y + 22}
+                    style={{ fill: labelColors.fill, stroke: labelColors.halo }}
+                  >
+                    {truncateText(articleLabel(options, node.articleId), role ? 13 : 16)}
                   </text>
                   {node.sessionCount > 1 ? (
                     <text
@@ -569,9 +951,30 @@ export function ExploreStepDiagram({
                       x={position.x + position.width - 8}
                       y={position.y + 14}
                       textAnchor="end"
+                      style={{ fill: labelColors.fill, stroke: labelColors.halo }}
                     >
                       {node.sessionCount}
                     </text>
+                  ) : null}
+                  {node.revisitCount > 0 || node.backArrivalCount > 0 ? (
+                    <g className="step-node-badges" pointerEvents="none">
+                      {node.revisitCount > 0 ? (
+                        <circle
+                          className="step-node-badge is-revisit"
+                          cx={position.x + position.width - 10}
+                          cy={position.y + position.height - 9}
+                          r={3.2}
+                        />
+                      ) : null}
+                      {node.backArrivalCount > 0 ? (
+                        <circle
+                          className="step-node-badge is-back"
+                          cx={position.x + position.width - (node.revisitCount > 0 ? 20 : 10)}
+                          cy={position.y + position.height - 9}
+                          r={3.2}
+                        />
+                      ) : null}
+                    </g>
                   ) : null}
                 </g>
               )
@@ -579,50 +982,107 @@ export function ExploreStepDiagram({
           </g>
         </svg>
 
+        {minimapVisible ? (
+          <svg
+            className="step-minimap"
+            width={minimap.width}
+            height={minimap.height}
+            viewBox={`0 0 ${minimap.width} ${minimap.height}`}
+            role="img"
+            aria-label="Overview minimap. Click or drag inside the minimap to move the visible area."
+            onPointerDown={handleMinimapPointerDown}
+            onPointerMove={handleMinimapPointerMove}
+            onPointerUp={handleMinimapPointerUp}
+            onPointerCancel={handleMinimapPointerUp}
+          >
+            {data.nodes.map((node) => {
+              const position = layout.positions.get(node.key)
+              if (!position) {
+                return null
+              }
+              return (
+                <rect
+                  key={node.key}
+                  className={`step-minimap-node${node.articleId === startId ? ' is-start' : ''}${node.articleId === targetId ? ' is-target' : ''}`}
+                  x={position.x * minimap.scale}
+                  y={position.y * minimap.scale}
+                  width={Math.max(1.5, position.width * minimap.scale)}
+                  height={Math.max(1, position.height * minimap.scale)}
+                  rx={0.8}
+                />
+              )
+            })}
+            {minimapViewport ? (
+              <rect
+                className="step-minimap-viewport"
+                x={minimapViewport.x}
+                y={minimapViewport.y}
+                width={Math.max(2, minimapViewport.width)}
+                height={Math.max(2, minimapViewport.height)}
+                rx={1.5}
+              />
+            ) : null}
+          </svg>
+        ) : null}
+
         {tooltip ? (
           <div className="graph-tooltip" style={{ left: tooltip.left, top: tooltip.top }}>
             <strong>{tooltip.title}</strong>
             <span className="graph-tooltip-subtitle">{tooltip.subtitle}</span>
-            {tooltip.lines.map((line) => <span key={line}>{line}</span>)}
+            {tooltip.lines.map((line, index) => <span key={`${index}-${line}`}>{line}</span>)}
           </div>
         ) : null}
       </div>
 
-      {inspectedSessionIds.length > 0 ? (
-        <div className={`step-session-inspector${isSessionListOpen ? '' : ' is-collapsed'}`}>
-          <div className="step-session-inspector-heading">
-            <strong>
-              {inspectedNode
-                ? `Sessions at ${articleLabel(options, inspectedNode.articleId)}, step ${inspectedNode.step}`
-                : `Sessions on ${articleLabel(options, inspectedLink!.fromArticleId)} → ${articleLabel(options, inspectedLink!.toArticleId)}`}
-            </strong>
-            <span>{inspectedSessionIds.length.toLocaleString()} session IDs</span>
-            <button
-              type="button"
-              className="text-button"
-              aria-expanded={isSessionListOpen}
-              aria-controls="step-session-list"
-              onClick={() => setIsSessionListOpen((open) => !open)}
-            >
-              {isSessionListOpen ? 'Hide' : 'Show'}
-            </button>
-          </div>
-          {isSessionListOpen ? (
-            <div id="step-session-list" className="step-session-list">
-              {inspectedSessionIds.map((sessionId) => (
-                <div key={sessionId} className={`step-session-row${sessionId === highlightedSessionId ? ' is-selected' : ''}`}>
-                  <button type="button" className="text-button" onClick={() => selectSession(sessionId)}>
-                    {sessionId}
-                  </button>
-                  <button type="button" className="secondary-button" onClick={() => onSendSessionToCompare(sessionId)}>
-                    Compare
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </div>
+      <div className="graph-status-line" aria-live="polite">
+        <span><strong>{data.totalSessions.toLocaleString()}</strong> filtered sessions</span>
+        <span>
+          {data.nodes.length.toLocaleString()} article positions
+          {' · '}
+          {data.links.length.toLocaleString()} transitions shown
+        </span>
+        {lastVisibleStep < data.totalStepCount - 1 ? (
+          <span>Steps 0–{lastVisibleStep} displayed of 0–{data.totalStepCount - 1} recorded</span>
+        ) : null}
+        {data.omittedLinkCount > 0 || data.omittedNodeCount > 0 ? (
+          <span className="graph-status-omitted">
+            Display filter hides {data.omittedLinkCount.toLocaleString()} transitions
+            {' and '}{data.omittedNodeCount.toLocaleString()} article positions;
+            session counts and statistics are unchanged.
+          </span>
+        ) : null}
+        {highlightedPath ? (
+          <span className={highlightedPathComplete ? 'graph-status-path' : 'graph-status-path is-warning'}>
+            Highlighting recorded session {highlightedPath.sessionId}
+            {highlightedPathComplete ? '' : ' (partially hidden by the display filter)'}
+          </span>
+        ) : null}
+      </div>
+
+      {inspectedNode ? (
+        <ExploreNodeInspector
+          node={inspectedNode}
+          options={options}
+          records={records}
+          totalFilteredSessions={data.totalSessions}
+          articleIdentifiers={articleIdentifiers}
+          articleOutLinks={articleOutLinks}
+          articleCategories={articleCategories}
+          articleTextWordCount={articleTextWordCount}
+        />
       ) : null}
+
+      <ExploreSessionInspector
+        title={inspectedSessionTitle}
+        sessionIds={inspectedSessionIds}
+        options={options}
+        recordsById={recordById}
+        highlightedSessionId={highlightedSessionId}
+        isOpen={isSessionListOpen}
+        onToggle={() => setIsSessionListOpen((open) => !open)}
+        onSelectSession={selectSession}
+        onSendSessionToCompare={onSendSessionToCompare}
+      />
     </section>
   )
 }

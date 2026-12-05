@@ -4,9 +4,9 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
-from . import analysis, io, paths
-from .shortest_paths import ShortestPathMatrix, load_shortest_paths
-from .shortest_routes import bfs_parents, build_adjacency
+from . import analysis, dataset_io, path_replay
+from .distance_matrix import DistanceMatrix, load_distance_matrix
+from .bfs_routes import bfs_parents, build_adjacency
 
 RATING_CATEGORIES = ('1', '2', '3', '4', '5', analysis.MISSING_RATING)
 ACTION_CODES = {'forward': 'f', 'revisit': 'r', 'back': 'b'}
@@ -19,7 +19,7 @@ BRANCH_LIMIT = 15
 def _raw_rows_with_source(data_root: Path | None) -> list[tuple[str, int, list[str]]]:
     rows: list[tuple[str, int, list[str]]] = []
     for status, filename in analysis.SESSION_FILES.items():
-        for row_index, row in enumerate(io.iter_rows(filename, data_root)):
+        for row_index, row in enumerate(dataset_io.iter_rows(filename, data_root)):
             rows.append((status, row_index, row))
     return rows
 
@@ -36,13 +36,13 @@ def _article_dictionary(
     names.update(session.target for session in sessions if session.target)
     for _status, _row_index, row in raw_rows:
         names.update(
-            token for token in paths.path_tokens(row) if token != paths.BACK_CLICK
+            token for token in path_replay.path_tokens(row) if token != path_replay.BACK_CLICK
         )
     return sorted(names)
 
 
 def _parse_ids(value: str) -> list[int]:
-    return [int(part) for part in value.split(paths.PATH_SEPARATOR) if part]
+    return [int(part) for part in value.split(path_replay.PATH_SEPARATOR) if part]
 
 
 def _share(count: int, total: int) -> float:
@@ -52,7 +52,7 @@ def _share(count: int, total: int) -> float:
 def _step_metrics(
     tokens: list[str],
     target: str,
-    matrix: ShortestPathMatrix,
+    matrix: DistanceMatrix,
     article_ids: dict[str, int],
 ) -> dict[str, Any]:
     history: list[str] = []
@@ -61,7 +61,7 @@ def _step_metrics(
     action_kinds: list[str] = []
 
     for token in tokens:
-        if token == paths.BACK_CLICK:
+        if token == path_replay.BACK_CLICK:
             if len(history) > 1:
                 history.pop()
             kind = 'back'
@@ -82,14 +82,14 @@ def _step_metrics(
         seen.add(article)
 
     return {
-        'rawPath': paths.PATH_SEPARATOR.join(
-            str(BACK_ID if token == paths.BACK_CLICK else article_ids[token])
+        'rawPath': path_replay.PATH_SEPARATOR.join(
+            str(BACK_ID if token == path_replay.BACK_CLICK else article_ids[token])
             for token in tokens
         ),
-        'effectivePath': paths.PATH_SEPARATOR.join(
+        'effectivePath': path_replay.PATH_SEPARATOR.join(
             str(article_ids[article]) for article in effective_path
         ),
-        'rawStepArticles': paths.PATH_SEPARATOR.join(
+        'rawStepArticles': path_replay.PATH_SEPARATOR.join(
             str(BACK_ID if not article else article_ids[article])
             for article in raw_articles
         ),
@@ -100,7 +100,7 @@ def _step_metrics(
         ],
         'effectiveRevisitFlags': ''.join(path_revisits),
         'backClickPositions': [
-            index for index, token in enumerate(tokens) if token == paths.BACK_CLICK
+            index for index, token in enumerate(tokens) if token == path_replay.BACK_CLICK
         ],
     }
 
@@ -109,11 +109,11 @@ def _route_details(
     row: list[str],
     session: analysis.SessionMetrics,
     target: str,
-    matrix: ShortestPathMatrix,
+    matrix: DistanceMatrix,
     article_ids: dict[str, int],
 ) -> dict[str, Any]:
-    tokens = paths.path_tokens(row)
-    replay = paths.replay_tokens(tokens)
+    tokens = path_replay.path_tokens(row)
+    replay = path_replay.replay_tokens(tokens)
     visit_counts = Counter(replay.effective_path)
     revisited = sorted(
         article for article, count in visit_counts.items() if count > 1
@@ -126,7 +126,7 @@ def _route_details(
         'backClicks': replay.back_clicks,
         'rawRevisits': session.raw_revisits,
         'effectiveRevisits': session.effective_revisits,
-        'revisitedArticles': paths.PATH_SEPARATOR.join(
+        'revisitedArticles': path_replay.PATH_SEPARATOR.join(
             str(article_ids[article]) for article in revisited
         ),
         'endsWithBackClick': session.ends_with_back_click,
@@ -348,6 +348,69 @@ def _pair_summaries(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return summaries
 
 
+def _article_out_degrees(
+    articles: list[str],
+    data_root: Path | None,
+) -> list[int | None]:
+    """Return distinct outgoing link counts aligned with the article dictionary."""
+    adjacency = build_adjacency(data_root=data_root)
+    known = dataset_io.load_articles(data_root)
+    return [
+        len(adjacency.get(article, ())) if article in known else None
+        for article in articles
+    ]
+
+
+def _article_out_links(
+    articles: list[str],
+    data_root: Path | None,
+) -> list[list[str] | None]:
+    """Return original directed hyperlink destinations aligned with articles."""
+    adjacency = build_adjacency(data_root=data_root)
+    known = dataset_io.load_articles(data_root)
+    return [
+        list(adjacency.get(article, ())) if article in known else None
+        for article in articles
+    ]
+
+
+def _article_categories(
+    articles: list[str],
+    data_root: Path | None,
+) -> list[list[str] | None]:
+    """Return the dataset's hierarchical categories aligned with articles."""
+    known = dataset_io.load_articles(data_root)
+    categories: dict[str, set[str]] = defaultdict(set)
+    for row in dataset_io.iter_rows('categories.tsv', data_root):
+        if len(row) >= 2:
+            categories[row[0]].add(row[1])
+    return [
+        sorted(categories.get(article, set())) if article in known else None
+        for article in articles
+    ]
+
+
+def _article_text_word_counts(
+    articles: list[str],
+    data_root: Path | None,
+) -> list[int | None]:
+    """Count whitespace-separated tokens in the bundled plaintext snapshot."""
+    text_root = (
+        dataset_io.get_text_root()
+        if data_root is None
+        else data_root.parent / dataset_io.TEXT_DIR.name
+    )
+    counts: list[int | None] = []
+    for article in articles:
+        path = text_root / f'{article}.txt'
+        if not path.is_file():
+            counts.append(None)
+            continue
+        tokens = path.read_text(encoding='utf-8').split()
+        counts.append(sum(token != '#copyright' for token in tokens))
+    return counts
+
+
 def _route_from_parents(
     target: str,
     parents: dict[str, str | None],
@@ -367,7 +430,7 @@ def _shortest_routes(
     summaries: list[dict[str, Any]],
     articles: list[str],
     article_ids: dict[str, int],
-    matrix: ShortestPathMatrix,
+    matrix: DistanceMatrix,
     data_root: Path | None,
 ) -> list[dict[str, Any]]:
     adjacency = build_adjacency(data_root=data_root)
@@ -420,7 +483,7 @@ def build_app_data(
     if min_summary_support < 1:
         raise ValueError('min_summary_support must be at least 1.')
     sessions = analysis.summarize_sessions(data_root)
-    matrix = load_shortest_paths(data_root)
+    matrix = load_distance_matrix(data_root)
     distances = analysis.add_distance_metrics(sessions, matrix)
     raw_rows = _raw_rows_with_source(data_root)
 
@@ -515,12 +578,20 @@ def build_app_data(
     shortest_routes = _shortest_routes(
         pair_summaries, articles, article_ids, matrix, data_root
     )
+    article_out_degrees = _article_out_degrees(articles, data_root)
+    article_out_links = _article_out_links(articles, data_root)
+    article_categories = _article_categories(articles, data_root)
+    article_text_word_counts = _article_text_word_counts(articles, data_root)
 
     return {
-        'schemaVersion': 3,
+        'schemaVersion': 4,
         'ratings': list(RATING_CATEGORIES),
         'quality': _quality_counts(sessions, distances, len(all_sessions)),
         'articles': articles,
+        'articleOutDegree': article_out_degrees,
+        'articleOutLinks': article_out_links,
+        'articleCategories': article_categories,
+        'articleTextWordCount': article_text_word_counts,
         'axes': {
             'initialDistances': initial_distances,
             'excessMin': min(excess_values, default=0),
@@ -569,6 +640,26 @@ def build_app_data(
             'shortestRoute': (
                 'One BFS route on links.tsv with length verified against the distance '
                 'matrix. It is a reference, not necessarily observed or unique.'
+            ),
+            'articleOutDegree': (
+                'Distinct outgoing hyperlinks for each article in the original '
+                'WikiSpeedia link graph. Null means the article identifier is not '
+                'present in articles.tsv; zero is a valid article with no outgoing links.'
+            ),
+            'articleOutLinks': (
+                'Distinct directed hyperlink destinations from links.tsv, expressed '
+                'as their URL-encoded article identifiers. Null means the source is '
+                'not present in articles.tsv; an empty list means no outgoing links.'
+            ),
+            'articleCategories': (
+                'Hierarchical categories from categories.tsv. An empty list means the '
+                'dataset lists no category; null means the identifier is not in articles.tsv.'
+            ),
+            'articleTextWordCount': (
+                'Whitespace-delimited tokens in the corresponding bundled plaintext '
+                'article file, excluding the #copyright marker. This rough snapshot '
+                'text-volume measure includes headings and extraction artifacts; null '
+                'means no corresponding text file is available.'
             ),
         },
         'cells': cells,

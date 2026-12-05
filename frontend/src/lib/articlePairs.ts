@@ -11,7 +11,7 @@ interface PairReference {
   target: number
 }
 
-export const DEFAULT_PAIRS: readonly PairDefinition[] = [
+export const DEFAULT_PAIR_DEFINITIONS: readonly PairDefinition[] = [
   {
     startIdentifier: 'Bird',
     targetIdentifier: 'Great_white_shark',
@@ -39,7 +39,7 @@ export const DEFAULT_PAIRS: readonly PairDefinition[] = [
   },
 ]
 
-export function articleLabel(identifier: string): string {
+export function formatArticleIdentifier(identifier: string): string {
   let decoded = identifier
   try {
     decoded = decodeURIComponent(identifier)
@@ -51,7 +51,7 @@ export function articleLabel(identifier: string): string {
 
 export function createArticleOptions(identifiers: string[]): ArticleOption[] {
   return identifiers.map((identifier, id) => {
-    const label = articleLabel(identifier)
+    const label = formatArticleIdentifier(identifier)
     return {
       id,
       identifier,
@@ -87,11 +87,11 @@ export function findArticleId(
   )?.id ?? null
 }
 
-export function pairKey(startId: number, targetId: number): string {
+export function formatPairKey(startId: number, targetId: number): string {
   return `${startId}-${targetId}`
 }
 
-export function prioritizeTargetsForStart(
+export function prioritizeTargetOptions(
   options: ArticleOption[],
   pairCounts: PairCount[],
   startId: number | null,
@@ -141,17 +141,17 @@ export function observedArticleOptions(
     .filter((option): option is ArticleOption => option !== undefined)
 }
 
-export function buildPairIndex<T extends PairReference>(sessions: T[]): Map<string, number> {
+export function countSessionsByPair<T extends PairReference>(sessions: T[]): Map<string, number> {
   const counts = new Map<string, number>()
   for (const session of sessions) {
-    const key = pairKey(session.start, session.target)
+    const key = formatPairKey(session.start, session.target)
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
   return counts
 }
 
-export function buildPairCountIndex(pairCounts: PairCount[]): Map<string, number> {
-  return new Map(pairCounts.map((count) => [pairKey(count.start, count.target), count.totalCount]))
+export function buildPairCountLookup(pairCounts: PairCount[]): Map<string, number> {
+  return new Map(pairCounts.map((count) => [formatPairKey(count.start, count.target), count.totalCount]))
 }
 
 export function countSessionsForPair(
@@ -162,10 +162,10 @@ export function countSessionsForPair(
   if (startId === null || targetId === null) {
     return 0
   }
-  return counts.get(pairKey(startId, targetId)) ?? 0
+  return counts.get(formatPairKey(startId, targetId)) ?? 0
 }
 
-export function sessionsForPair<T extends PairReference>(
+export function filterSessionsByPair<T extends PairReference>(
   sessions: T[],
   startId: number | null,
   targetId: number | null,
@@ -178,11 +178,11 @@ export function sessionsForPair<T extends PairReference>(
   )
 }
 
-export function suggestedPairs(
+export function buildSuggestedPairs(
   options: ArticleOption[],
   counts: Map<string, number>,
 ): SuggestedPair[] {
-  return DEFAULT_PAIRS.flatMap((definition) => {
+  return DEFAULT_PAIR_DEFINITIONS.flatMap((definition) => {
     const startId = findArticleId(options, definition.startIdentifier)
     const targetId = findArticleId(options, definition.targetIdentifier)
     if (startId === null || targetId === null) {
@@ -203,11 +203,11 @@ export function suggestedPairs(
   })
 }
 
-export function resolveDefaultPair(
+export function chooseDefaultPair(
   options: ArticleOption[],
   counts: Map<string, number>,
 ): ResolvedPair | null {
-  for (const suggestion of suggestedPairs(options, counts)) {
+  for (const suggestion of buildSuggestedPairs(options, counts)) {
     if (suggestion.sessionCount > 0) {
       return {
         startId: suggestion.startId,

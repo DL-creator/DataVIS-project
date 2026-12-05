@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
-from .io import iter_data_lines, load_article_order
+from .dataset_io import iter_data_lines, load_article_order
 
 MATRIX_FILENAME = 'shortest-path-distance-matrix.txt'
 UNREACHABLE = '_'
@@ -13,7 +13,7 @@ VALID_DISTANCE_CHARACTERS = frozenset('0123456789_')
 
 
 @dataclass(frozen=True)
-class ShortestPathMatrix:
+class DistanceMatrix:
     """Article-ordered matrix with O(1) distance lookup by identifier."""
 
     articles: tuple[str, ...]
@@ -30,7 +30,7 @@ class ShortestPathMatrix:
         return None if value == UNREACHABLE else int(value)
 
 
-def load_shortest_paths(data_root: Path | None = None) -> ShortestPathMatrix:
+def load_distance_matrix(data_root: Path | None = None) -> DistanceMatrix:
     """Load and validate the distance matrix against articles.tsv."""
     articles = tuple(load_article_order(data_root))
     rows = tuple(iter_data_lines(MATRIX_FILENAME, data_root))
@@ -44,7 +44,7 @@ def load_shortest_paths(data_root: Path | None = None) -> ShortestPathMatrix:
     if any(not set(row) <= VALID_DISTANCE_CHARACTERS for row in rows):
         raise ValueError('The distance matrix contains unexpected characters.')
 
-    return ShortestPathMatrix(
+    return DistanceMatrix(
         articles=articles,
         rows=rows,
         index=MappingProxyType({article: i for i, article in enumerate(articles)}),

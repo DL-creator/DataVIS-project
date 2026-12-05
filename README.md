@@ -58,11 +58,30 @@ npm run dev
 The exporter verifies its totals against the Phase 2 notebook and checks the
 redesign export invariants before writing `frontend/public/data/app-data.json`.
 The app fetches this file at runtime, so the production JavaScript bundle stays
-small. Schema 3 includes counts for all observed pairs, detailed records with
+small. Schema 4 includes counts for all observed pairs, detailed records with
 stable `finished:<row>` / `unfinished:<row>` IDs for pairs with at least five
-resolvable sessions, pair-level support summaries, and one BFS shortest route
-per detailed pair. The browser payload omits the legacy detour cells and route
-records retained by `build_app_data()` for pipeline regression tests.
+resolvable sessions, pair-level support summaries, one BFS shortest route per
+detailed pair, and article-level context aligned with the article dictionary.
+The browser payload omits the legacy detour cells and route records retained by
+`build_app_data()` for pipeline regression tests.
+
+The Explore node inspector compares observed forward/revisit clicks with the
+available directed destinations from `links.tsv`, keeps browser-back actions
+separate, and counts sessions ending at the selected occurrence rather than
+treating them as missing choices. Choice bars are shares of graph-matching
+hyperlink clicks at that occurrence; the inspector also reports how many
+available destinations were used and the top-three share. The distinct
+destination count comes from the original link list, not the filtered graph.
+
+Article categories come from the dataset's documented hierarchical
+`categories.tsv`. The optional text-volume context is a whitespace-token count
+from the bundled plaintext files, whose headers attribute the material to the
+2007 Schools Wikipedia Selection. It includes headings and extraction artifacts
+and is only a rough snapshot-text measure, not a canonical article length.
+Neither article context nor route length implies a cause of navigation choices.
+The Patterns page keeps the existing shared selection state and receives typed
+Explore/Compare handoff callbacks for future linked exploration; this phase does
+not alter its visible design.
 
 The preserved Phase 5 interface supports binned heatmap brushing, a linked
 session list, two-session comparison with same start/target suggestions,

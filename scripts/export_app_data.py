@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from wikispeedia.app_data import build_app_data
-from wikispeedia.paths import PATH_SEPARATOR
+from wikispeedia.path_replay import PATH_SEPARATOR
 
 DEFAULT_OUTPUT = Path('frontend/public/data/app-data.json')
 
@@ -56,7 +56,7 @@ def verify_export_consistency(data: dict[str, Any]) -> dict[str, bool]:
         name: quality[name] == expected
         for name, expected in EXPECTED_QUALITY.items()
     }
-    checks['schemaVersionIs3'] = data['schemaVersion'] == 3
+    checks['schemaVersionIs4'] = data['schemaVersion'] == 4
     checks['pairCountsCoverResolvableSessions'] = (
         sum(count['totalCount'] for count in pair_counts)
         == quality['sessionsTotal'] - quality['unknownTargetSessions']
@@ -136,6 +136,36 @@ def verify_export_consistency(data: dict[str, Any]) -> dict[str, bool]:
         return [int(part) for part in value.split(PATH_SEPARATOR) if part]
 
     article_count = len(data['articles'])
+    checks['articleOutDegreeIsAligned'] = (
+        len(data['articleOutDegree']) == article_count
+        and all(
+            degree is None or (isinstance(degree, int) and degree >= 0)
+            for degree in data['articleOutDegree']
+        )
+    )
+    checks['articleMetadataIsAligned'] = all(
+        len(data[field]) == article_count
+        for field in ('articleOutLinks', 'articleCategories', 'articleTextWordCount')
+    )
+    checks['articleOutLinksMatchOutDegree'] = all(
+        links is None and degree is None
+        or links is not None and degree == len(set(links))
+        for links, degree in zip(data['articleOutLinks'], data['articleOutDegree'])
+    )
+    checks['articleMetadataValuesAreValid'] = (
+        all(
+            links is None or len(links) == len(set(links))
+            for links in data['articleOutLinks']
+        )
+        and all(
+            categories is None or categories == sorted(set(categories))
+            for categories in data['articleCategories']
+        )
+        and all(
+            count is None or isinstance(count, int) and count >= 0
+            for count in data['articleTextWordCount']
+        )
+    )
     checks['articleReferencesResolve'] = all(
         0 <= session['start'] < article_count
         and 0 <= session['target'] < article_count

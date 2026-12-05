@@ -2,18 +2,18 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   DEFAULT_EXPLORE_FILTERS,
-  articleSupport,
-  buildSequenceCells,
-  filterRecords,
-  filteredStatusCounts,
-  groupSequences,
-  hiddenSessionCount,
-  pairCountForPair,
-  sortSequenceGroups,
-  pairSummaryForPair,
-  shortestRouteForPair,
-  transitionSupport,
-} from './explore.js'
+  summarizeArticleSupport,
+  buildSessionActionCells,
+  filterSessionRecords,
+  countSessionStatuses,
+  groupSessionsByRawPath,
+  countHiddenSessions,
+  findPairCount,
+  sortSessionGroups,
+  findPairSummary,
+  findShortestRoute,
+  countSessionsWithTransition,
+} from './exploreSessions.js'
 import type { SessionRecord } from '../types.js'
 
 function makeRecord(
@@ -84,27 +84,27 @@ const records = [
 ]
 
 test('filters are conjunctive and expose filtered status counts', () => {
-  assert.equal(filterRecords(records, DEFAULT_EXPLORE_FILTERS).length, 3)
+  assert.equal(filterSessionRecords(records, DEFAULT_EXPLORE_FILTERS).length, 3)
 
-  const noBacktracking = filterRecords(records, {
+  const noBacktracking = filterSessionRecords(records, {
     ...DEFAULT_EXPLORE_FILTERS,
     backtracking: 'without',
   })
   assert.deepEqual(noBacktracking.map((record) => record.id), ['finished:0', 'finished:1'])
-  assert.deepEqual(filteredStatusCounts(noBacktracking), {
+  assert.deepEqual(countSessionStatuses(noBacktracking), {
     total: 2,
     finished: 2,
     unfinished: 0,
   })
 
-  const shortFinished = filterRecords(records, {
+  const shortFinished = filterSessionRecords(records, {
     ...DEFAULT_EXPLORE_FILTERS,
     statuses: ['finished'],
     maxSteps: 1,
   })
   assert.deepEqual(shortFinished, [])
 
-  const atLeastOneBackClick = filterRecords(records, {
+  const atLeastOneBackClick = filterSessionRecords(records, {
     ...DEFAULT_EXPLORE_FILTERS,
     minBackClicks: 1,
   })
@@ -121,15 +121,15 @@ test('revisit filter selects sessions by reconstructed revisits', () => {
   const sample = [...records, withRevisit]
 
   assert.deepEqual(
-    filterRecords(sample, { ...DEFAULT_EXPLORE_FILTERS, revisits: 'with' }).map((record) => record.id),
+    filterSessionRecords(sample, { ...DEFAULT_EXPLORE_FILTERS, revisits: 'with' }).map((record) => record.id),
     ['finished:2'],
   )
   assert.deepEqual(
-    filterRecords(sample, { ...DEFAULT_EXPLORE_FILTERS, revisits: 'without' }).map((record) => record.id),
+    filterSessionRecords(sample, { ...DEFAULT_EXPLORE_FILTERS, revisits: 'without' }).map((record) => record.id),
     ['finished:0', 'finished:1', 'unfinished:0'],
   )
   assert.deepEqual(
-    filterRecords(sample, { ...DEFAULT_EXPLORE_FILTERS, minRevisits: 1 }).map((record) => record.id),
+    filterSessionRecords(sample, { ...DEFAULT_EXPLORE_FILTERS, minRevisits: 1 }).map((record) => record.id),
     ['finished:2'],
   )
 })
@@ -151,11 +151,11 @@ test('amount filters support bounded back clicks and revisits', () => {
   const sample = [...records, twoBackClicks, oneRevisit, twoRevisits]
 
   assert.deepEqual(
-    filterRecords(sample, { ...DEFAULT_EXPLORE_FILTERS, maxBackClicks: 0 }).map((record) => record.id),
+    filterSessionRecords(sample, { ...DEFAULT_EXPLORE_FILTERS, maxBackClicks: 0 }).map((record) => record.id),
     ['finished:0', 'finished:1', 'finished:2', 'finished:3'],
   )
   assert.deepEqual(
-    filterRecords(sample, {
+    filterSessionRecords(sample, {
       ...DEFAULT_EXPLORE_FILTERS,
       minBackClicks: 1,
       maxBackClicks: 1,
@@ -163,11 +163,11 @@ test('amount filters support bounded back clicks and revisits', () => {
     ['unfinished:0'],
   )
   assert.deepEqual(
-    filterRecords(sample, { ...DEFAULT_EXPLORE_FILTERS, maxRevisits: 0 }).map((record) => record.id),
+    filterSessionRecords(sample, { ...DEFAULT_EXPLORE_FILTERS, maxRevisits: 0 }).map((record) => record.id),
     ['finished:0', 'finished:1', 'unfinished:0', 'unfinished:1'],
   )
   assert.deepEqual(
-    filterRecords(sample, {
+    filterSessionRecords(sample, {
       ...DEFAULT_EXPLORE_FILTERS,
       minRevisits: 1,
       maxRevisits: 1,
@@ -183,34 +183,34 @@ test('step interval filters sessions by their step count', () => {
   const sample = [...records, fourStep]
 
   assert.deepEqual(
-    filterRecords(sample, { ...DEFAULT_EXPLORE_FILTERS, minSteps: 3, maxSteps: 3 }).map((record) => record.id),
+    filterSessionRecords(sample, { ...DEFAULT_EXPLORE_FILTERS, minSteps: 3, maxSteps: 3 }).map((record) => record.id),
     ['finished:0', 'finished:1'],
   )
   assert.deepEqual(
-    filterRecords(sample, { ...DEFAULT_EXPLORE_FILTERS, minSteps: 4 }).map((record) => record.id),
+    filterSessionRecords(sample, { ...DEFAULT_EXPLORE_FILTERS, minSteps: 4 }).map((record) => record.id),
     ['unfinished:0', 'finished:2'],
   )
 })
 
 test('identical sequences are grouped and hidden sessions are counted', () => {
-  const groups = groupSequences(records, 1)
+  const groups = groupSessionsByRawPath(records, 1)
 
   assert.equal(groups.length, 1)
   assert.equal(groups[0].sessionCount, 2)
   assert.deepEqual(groups[0].sessionIds, ['finished:0', 'finished:1'])
-  assert.equal(hiddenSessionCount(groups, records.length), 1)
+  assert.equal(countHiddenSessions(groups, records.length), 1)
 })
 
 test('sequence groups can be sorted by support, length, or session id', () => {
-  const groups = groupSequences(records, Number.POSITIVE_INFINITY)
+  const groups = groupSessionsByRawPath(records, Number.POSITIVE_INFINITY)
 
-  assert.equal(sortSequenceGroups(groups, 'support')[0].sessionIds[0], 'finished:0')
-  assert.equal(sortSequenceGroups(groups, 'shortest')[0].sessionIds[0], 'finished:0')
-  assert.equal(sortSequenceGroups(groups, 'sessionId')[0].sessionIds[0], 'finished:0')
+  assert.equal(sortSessionGroups(groups, 'support')[0].sessionIds[0], 'finished:0')
+  assert.equal(sortSessionGroups(groups, 'shortest')[0].sessionIds[0], 'finished:0')
+  assert.equal(sortSessionGroups(groups, 'sessionId')[0].sessionIds[0], 'finished:0')
 })
 
 test('sequence cells preserve action kind, current article, and distance', () => {
-  const cells = buildSequenceCells(records[2], 5)
+  const cells = buildSessionActionCells(records[2], 5)
 
   assert.equal(cells.length, 5)
   assert.deepEqual(cells[2], {
@@ -224,10 +224,10 @@ test('sequence cells preserve action kind, current article, and distance', () =>
 })
 
 test('article and transition support are computed from filtered records', () => {
-  assert.deepEqual(articleSupport(records, 1), { sessionCount: 3, occurrenceCount: 3 })
-  assert.equal(transitionSupport(records, 1, 2, 'forward'), 3)
-  assert.equal(transitionSupport(records, 1, 1, 'back'), 1)
-  assert.equal(transitionSupport(records, 1, 2, 'back'), 0)
+  assert.deepEqual(summarizeArticleSupport(records, 1), { sessionCount: 3, occurrenceCount: 3 })
+  assert.equal(countSessionsWithTransition(records, 1, 2, 'forward'), 3)
+  assert.equal(countSessionsWithTransition(records, 1, 1, 'back'), 1)
+  assert.equal(countSessionsWithTransition(records, 1, 2, 'back'), 0)
 })
 
 test('pair metadata lookup returns the matching export entries', () => {
@@ -259,8 +259,8 @@ test('pair metadata lookup returns the matching export entries', () => {
     uniqueness: null,
   }]
 
-  assert.equal(pairCountForPair(pairCounts, 0, 2)?.totalCount, 3)
-  assert.ok(pairSummaryForPair(summaries, 0, 2))
-  assert.deepEqual(shortestRouteForPair(routes, 0, 2)?.articleIds, [0, 1, 2])
-  assert.equal(pairCountForPair(pairCounts, 0, null), null)
+  assert.equal(findPairCount(pairCounts, 0, 2)?.totalCount, 3)
+  assert.ok(findPairSummary(summaries, 0, 2))
+  assert.deepEqual(findShortestRoute(routes, 0, 2)?.articleIds, [0, 1, 2])
+  assert.equal(findPairCount(pairCounts, 0, null), null)
 })

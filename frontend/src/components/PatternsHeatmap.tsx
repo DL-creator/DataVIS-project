@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import { interpolateBlues, scaleSequential } from 'd3'
-import { patternCellKey } from '../lib/patterns'
-import type { PatternCell, PatternHeatmap, PatternValueMode } from '../lib/patterns'
+import { formatPatternCellKey } from '../lib/patternHeatmap'
+import type { PatternCell, PatternHeatmap, PatternValueMode } from '../lib/patternHeatmap'
 
 interface PatternsHeatmapProps {
   heatmap: PatternHeatmap
@@ -63,7 +63,7 @@ export function PatternsHeatmap({ heatmap, mode }: PatternsHeatmapProps) {
   }, [colorMax, colorScale])
 
   const cellsByKey = useMemo(
-    () => new Map(heatmap.cells.map((cell) => [patternCellKey(cell.x, cell.y), cell])),
+    () => new Map(heatmap.cells.map((cell) => [formatPatternCellKey(cell.x, cell.y), cell])),
     [heatmap.cells],
   )
 
@@ -167,7 +167,7 @@ export function PatternsHeatmap({ heatmap, mode }: PatternsHeatmapProps) {
               {rowIndexes.flatMap((rowIndex) => columnIndexes.map((columnIndex) => {
                 const x = heatmap.xValues[columnIndex]
                 const y = heatmap.yValues[rowIndex]
-                const key = patternCellKey(x, y)
+                const key = formatPatternCellKey(x, y)
                 const cell = cellsByKey.get(key)
                 const value = cell ? (mode === 'count' ? cell.count : cell.percentage) : 0
                 const classes = ['heatmap-cell']

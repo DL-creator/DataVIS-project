@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  articleLabel,
-  buildPairCountIndex,
-  buildPairIndex,
+  formatArticleIdentifier,
+  buildPairCountLookup,
+  countSessionsByPair,
   countSessionsForPair,
   createArticleOptions,
   findArticleId,
   observedArticleOptions,
-  prioritizeTargetsForStart,
-  resolveDefaultPair,
+  prioritizeTargetOptions,
+  chooseDefaultPair,
   searchArticles,
-  sessionsForPair,
-  suggestedPairs,
-} from './pairs.js'
+  filterSessionsByPair,
+  buildSuggestedPairs,
+} from './articlePairs.js'
 import type { DetourSession, PairCount } from '../types.js'
 
 function makeSession(id: number, start: number, target: number): DetourSession {
@@ -46,8 +46,8 @@ const identifiers = ['Bird', 'Great_white_shark', 'Batman', 'Wood', 'Other_%28ba
 const options = createArticleOptions(identifiers)
 
 test('article labels decode identifiers and replace underscores', () => {
-  assert.equal(articleLabel('Great_white_shark'), 'Great white shark')
-  assert.equal(articleLabel('Other_%28band%29'), 'Other (band)')
+  assert.equal(formatArticleIdentifier('Great_white_shark'), 'Great white shark')
+  assert.equal(formatArticleIdentifier('Other_%28band%29'), 'Other (band)')
 })
 
 test('article search matches decoded labels and raw identifiers', () => {
@@ -64,7 +64,7 @@ test('article search matches decoded labels and raw identifiers', () => {
 })
 
 test('exported pair counts use total session counts', () => {
-  const index = buildPairCountIndex([
+  const index = buildPairCountLookup([
     {
       key: '0-1',
       start: 0,
@@ -85,20 +85,20 @@ test('pair counts and session lookup use the combined pair key', () => {
     makeSession(2, 0, 1),
     makeSession(3, 2, 3),
   ]
-  const counts = buildPairIndex(sessions)
+  const counts = countSessionsByPair(sessions)
 
   assert.equal(countSessionsForPair(counts, 0, 1), 2)
   assert.equal(countSessionsForPair(counts, null, 1), 0)
-  assert.deepEqual(sessionsForPair(sessions, 2, 3).map((session) => session.id), [3])
+  assert.deepEqual(filterSessionsByPair(sessions, 2, 3).map((session) => session.id), [3])
 })
 
 test('suggested pairs use observed counts and skip unavailable articles', () => {
-  const counts = buildPairIndex([
+  const counts = countSessionsByPair([
     makeSession(1, 0, 1),
     makeSession(2, 2, 3),
   ])
 
-  const suggestions = suggestedPairs(options, counts)
+  const suggestions = buildSuggestedPairs(options, counts)
 
   assert.equal(suggestions.find((pair) => pair.startIdentifier === 'Bird')?.sessionCount, 1)
   assert.equal(suggestions.find((pair) => pair.startIdentifier === 'Batman')?.sessionCount, 1)
@@ -106,13 +106,13 @@ test('suggested pairs use observed counts and skip unavailable articles', () => 
 })
 
 test('default pair prefers a configured example, then the largest observed pair', () => {
-  const counts = buildPairIndex([
+  const counts = countSessionsByPair([
     makeSession(1, 2, 3),
     makeSession(2, 0, 1),
     makeSession(3, 0, 1),
   ])
 
-  const configured = resolveDefaultPair(options, counts)
+  const configured = chooseDefaultPair(options, counts)
   assert.deepEqual(configured, {
     startId: 0,
     targetId: 1,
@@ -120,11 +120,11 @@ test('default pair prefers a configured example, then the largest observed pair'
     source: 'default',
   })
 
-  const withoutConfigured = buildPairIndex([
+  const withoutConfigured = countSessionsByPair([
     makeSession(1, 0, 4),
     makeSession(2, 0, 4),
   ])
-  const fallback = resolveDefaultPair(options, withoutConfigured)
+  const fallback = chooseDefaultPair(options, withoutConfigured)
   assert.deepEqual(fallback, {
     startId: 0,
     targetId: 4,
@@ -142,10 +142,10 @@ test('target options prioritize observed targets for the chosen start', () => {
   ]
 
   assert.deepEqual(
-    prioritizeTargetsForStart(options, pairCounts, 0).map((option) => option.id),
+    prioritizeTargetOptions(options, pairCounts, 0).map((option) => option.id),
     [1, 2, 0, 3, 4],
   )
-  assert.deepEqual(prioritizeTargetsForStart(options, pairCounts, null), options)
+  assert.deepEqual(prioritizeTargetOptions(options, pairCounts, null), options)
 })
 
 test('article dropdowns only offer articles with observed sessions', () => {

@@ -165,6 +165,10 @@ export interface AppData {
   ratings: Rating[]
   quality: QualityCounts
   articles: string[]
+  articleOutDegree: Array<number | null>
+  articleOutLinks: Array<string[] | null>
+  articleCategories: Array<string[] | null>
+  articleTextWordCount: Array<number | null>
   axes: AxisMetadata
   metricDefinitions: Record<string, string>
   exploreConfig: ExploreConfig
@@ -330,6 +334,10 @@ export interface StepNodeStats {
   backArrivalCount: number
   sessionIds: string[]
   arrivalKinds: Record<GraphEdgeKind, number>
+  outDegree: number | null
+  distanceToTarget: number | null
+  completionFinishedCount: number
+  completionRate: number
 }
 
 export interface StepLinkStats {
@@ -355,9 +363,10 @@ export interface StepPath {
   sessionId: string
   nodeKeys: string[]
   linkKeys: string[]
+  isComplete: boolean
 }
 
-export interface ExploreStepData {
+export interface NavigationStepData {
   columns: StepColumn[]
   nodes: StepNodeStats[]
   links: StepLinkStats[]
@@ -368,7 +377,7 @@ export interface ExploreStepData {
   omittedNodeCount: number
 }
 
-export interface ExploreGraphData {
+export interface NavigationGraphData {
   nodes: GraphNodeStats[]
   edges: GraphEdgeStats[]
   routes: GraphSessionRoute[]
@@ -384,7 +393,7 @@ export interface ExploreGraphData {
   omittedByLimitEdgeCount: number
 }
 
-export interface ExploreGraphConfig {
+export interface NavigationGraphConfig {
   minTransitionSessions: number
   maxNodes: number
   startId: number
@@ -392,10 +401,11 @@ export interface ExploreGraphConfig {
   requiredArticleIds: number[]
 }
 
-export interface ExploreStepConfig {
+export interface NavigationStepConfig {
   minTransitionSessions: number
   maxSteps: number | null
   requiredArticleIds: number[]
+  outDegreeByArticle?: Array<number | null>
 }
 
 export type ShortestRouteStatus = 'verified' | 'unreachable' | 'missing' | 'mismatch'

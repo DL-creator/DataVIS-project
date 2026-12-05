@@ -7,13 +7,8 @@ import type {
   SequenceGroup,
   ExploreFilters,
 } from '../types.js'
-import { pairKey } from './pairs.js'
-
-const ACTION_KINDS: Record<string, ActionKind> = {
-  f: 'forward',
-  r: 'revisit',
-  b: 'back',
-}
+import { formatPairKey } from './articlePairs.js'
+import { actionKindFromCode, parseArticleIds } from './sessionRecords.js'
 
 export const DEFAULT_EXPLORE_FILTERS: ExploreFilters = {
   statuses: ['finished', 'unfinished'],
@@ -28,11 +23,9 @@ export const DEFAULT_EXPLORE_FILTERS: ExploreFilters = {
   minTransitionSessions: 1,
 }
 
-function parseIds(value: string): number[] {
-  return value.split(';').filter(Boolean).map(Number)
-}
 
-export function filterRecords(
+
+export function filterSessionRecords(
   records: SessionRecord[],
   filters: ExploreFilters,
 ): SessionRecord[] {
@@ -75,7 +68,7 @@ export function filterRecords(
   })
 }
 
-export function filteredStatusCounts(records: SessionRecord[]): {
+export function countSessionStatuses(records: SessionRecord[]): {
   total: number
   finished: number
   unfinished: number
@@ -87,7 +80,7 @@ export function filteredStatusCounts(records: SessionRecord[]): {
   }
 }
 
-export function groupSequences(records: SessionRecord[], limit = 12): SequenceGroup[] {
+export function groupSessionsByRawPath(records: SessionRecord[], limit = 12): SequenceGroup[] {
   const groups = new Map<string, SessionRecord[]>()
   for (const record of records) {
     const group = groups.get(record.rawPath) ?? []
@@ -107,7 +100,7 @@ export function groupSequences(records: SessionRecord[], limit = 12): SequenceGr
 
 export type SequenceSort = 'support' | 'shortest' | 'sessionId'
 
-export function sortSequenceGroups(
+export function sortSessionGroups(
   groups: SequenceGroup[],
   sort: SequenceSort,
 ): SequenceGroup[] {
@@ -123,14 +116,14 @@ export function sortSequenceGroups(
   })
 }
 
-export function hiddenSessionCount(
+export function countHiddenSessions(
   groups: SequenceGroup[],
   filteredCount: number,
 ): number {
   return filteredCount - groups.reduce((sum, group) => sum + group.sessionCount, 0)
 }
 
-export function buildSequenceCells(
+export function buildSessionActionCells(
   record: SessionRecord,
   columnCount: number,
 ): Array<{
@@ -140,7 +133,7 @@ export function buildSequenceCells(
   revisit: boolean
   distance: number | null
 } | null> {
-  const articles = parseIds(record.rawStepArticles)
+  const articles = parseArticleIds(record.rawStepArticles)
   const distances = record.rawStepDistances
   const kinds = record.rawActionKinds.split('')
   return Array.from({ length: columnCount }, (_unused, index) => {
@@ -151,7 +144,7 @@ export function buildSequenceCells(
     const articleId = articles[index] ?? null
     return {
       index,
-      kind: ACTION_KINDS[code] ?? 'forward',
+      kind: actionKindFromCode(code),
       articleId: articleId === -1 ? null : articleId,
       revisit: code === 'r',
       distance: distances[index] ?? null,
@@ -159,14 +152,14 @@ export function buildSequenceCells(
   })
 }
 
-export function articleSupport(
+export function summarizeArticleSupport(
   records: SessionRecord[],
   articleId: number,
 ): { sessionCount: number; occurrenceCount: number } {
   let sessionCount = 0
   let occurrenceCount = 0
   for (const record of records) {
-    const articles = parseIds(record.effectivePath)
+    const articles = parseArticleIds(record.effectivePath)
     const occurrences = articles.filter((id) => id === articleId).length
     if (occurrences > 0) {
       sessionCount += 1
@@ -176,7 +169,7 @@ export function articleSupport(
   return { sessionCount, occurrenceCount }
 }
 
-export function transitionSupport(
+export function countSessionsWithTransition(
   records: SessionRecord[],
   fromId: number,
   toId: number,
@@ -184,7 +177,7 @@ export function transitionSupport(
 ): number {
   let sessionCount = 0
   for (const record of records) {
-    const articles = parseIds(record.rawStepArticles)
+    const articles = parseArticleIds(record.rawStepArticles)
     const codes = record.rawActionKinds.split('')
     let matched = false
     for (let index = 0; index < codes.length; index += 1) {
@@ -193,7 +186,7 @@ export function transitionSupport(
       if (previous !== fromId || current !== toId) {
         continue
       }
-      if (kind && ACTION_KINDS[codes[index]] !== kind) {
+      if (kind && actionKindFromCode(codes[index]) !== kind) {
         continue
       }
       matched = true
@@ -206,7 +199,7 @@ export function transitionSupport(
   return sessionCount
 }
 
-export function pairCountForPair(
+export function findPairCount(
   pairCounts: PairCount[],
   startId: number | null,
   targetId: number | null,
@@ -214,11 +207,11 @@ export function pairCountForPair(
   if (startId === null || targetId === null) {
     return null
   }
-  const key = pairKey(startId, targetId)
+  const key = formatPairKey(startId, targetId)
   return pairCounts.find((count) => count.key === key) ?? null
 }
 
-export function pairSummaryForPair(
+export function findPairSummary(
   summaries: PairSummary[],
   startId: number | null,
   targetId: number | null,
@@ -226,11 +219,11 @@ export function pairSummaryForPair(
   if (startId === null || targetId === null) {
     return null
   }
-  const key = pairKey(startId, targetId)
+  const key = formatPairKey(startId, targetId)
   return summaries.find((summary) => summary.key === key) ?? null
 }
 
-export function shortestRouteForPair(
+export function findShortestRoute(
   routes: ShortestRouteReference[],
   startId: number | null,
   targetId: number | null,
@@ -238,6 +231,6 @@ export function shortestRouteForPair(
   if (startId === null || targetId === null) {
     return null
   }
-  const key = pairKey(startId, targetId)
+  const key = formatPairKey(startId, targetId)
   return routes.find((route) => route.key === key) ?? null
 }

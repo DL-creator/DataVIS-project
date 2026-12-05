@@ -1,6 +1,6 @@
 import unittest
 
-from wikispeedia.paths import (
+from wikispeedia.path_replay import (
     combine_transition_stats,
     compute_transition_stats,
     path_tokens,
