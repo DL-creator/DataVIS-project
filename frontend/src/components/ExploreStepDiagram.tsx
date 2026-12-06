@@ -10,14 +10,12 @@ import { orderStepColumnsByBarycenter } from '../lib/navigationGraph'
 import { ExploreNodeInspector } from './ExploreNodeInspector'
 import { ExploreSessionInspector } from './ExploreSessionInspector'
 import {
-  MINIMAP_MAX_HEIGHT,
-  MINIMAP_MAX_WIDTH,
   centeredTransform,
   fitTransform,
-  initialTransform,
   minimapGeometry,
   minimapPointToWorld,
   panTransform,
+  readableInitialTransform,
   shouldShowMinimap,
   viewportRectInMinimap,
 } from '../lib/navigationViewport'
@@ -57,6 +55,10 @@ interface ExploreStepDiagramProps {
   focusedArticleId: number | null
   statusFilter: SessionStatus[]
   outDegreeDomainMax: number
+  minTransitionSessions: number
+  onChangeMinTransitionSessions: (value: number) => void
+  controlsOpen: boolean
+  onToggleControls: () => void
   articleIdentifiers: string[]
   articleOutLinks: Array<string[] | null>
   articleCategories: Array<string[] | null>
@@ -82,11 +84,89 @@ interface Position {
   height: number
 }
 
-const COLUMN_WIDTH = 158
-const ROW_HEIGHT = 58
-const HEADER_HEIGHT = 46
-const NODE_WIDTH = 120
-const NODE_HEIGHT = 34
+const COLUMN_WIDTH = 172
+const ROW_HEIGHT = 40
+const HEADER_HEIGHT = 40
+const NODE_WIDTH = 134
+const NODE_HEIGHT = 26
+const MINIMAP_WIDTH = 240
+const MINIMAP_HEIGHT = 110
+
+// Keep in sync with .step-node-label in styles.css (0.72rem, weight 600).
+const LABEL_FONT = '600 11.5px Inter, ui-sans-serif, system-ui, sans-serif'
+const LABEL_WIDTH_SAFETY = 0.94
+const NODE_PAD = 7
+const ROLE_ICON_SIZE = 12
+const COUNT_CHAR_WIDTH = 6.4
+const BADGE_STEP = 9
+
+let measureContext: CanvasRenderingContext2D | null | undefined
+const labelCache = new Map<string, string>()
+
+function textWidth(text: string): number {
+  if (measureContext === undefined) {
+    measureContext = typeof document === 'undefined'
+      ? null
+      : document.createElement('canvas').getContext('2d')
+    if (measureContext) {
+      measureContext.font = LABEL_FONT
+    }
+  }
+  return measureContext ? measureContext.measureText(text).width : text.length * 6.4
+}
+
+/** Truncate to the pixel width actually available, not to a fixed character count. */
+function fitLabel(text: string, maxWidth: number): string {
+  const limit = maxWidth * LABEL_WIDTH_SAFETY
+  const cacheKey = `${limit.toFixed(0)}|${text}`
+  const cached = labelCache.get(cacheKey)
+  if (cached !== undefined) {
+    return cached
+  }
+  let result = text
+  if (textWidth(text) > limit) {
+    let low = 0
+    let high = text.length
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2)
+      if (textWidth(`${text.slice(0, mid).trimEnd()}…`) <= limit) {
+        low = mid
+      } else {
+        high = mid - 1
+      }
+    }
+    result = low > 0 ? `${text.slice(0, low).trimEnd()}…` : '…'
+  }
+  labelCache.set(cacheKey, result)
+  return result
+}
+
+type NodeRole = 'start' | 'target'
+
+/** Start = play mark, target = bullseye. Drawn around (0, 0). */
+function RoleGlyph({ role }: { role: NodeRole }) {
+  return role === 'start' ? (
+    <>
+      <circle r={5.6} fill="#2a7f62" stroke="#ffffff" strokeWidth={1} />
+      <path d="M -1.7 -2.8 L 2.9 0 L -1.7 2.8 z" fill="#ffffff" />
+    </>
+  ) : (
+    <>
+      <circle r={5.6} fill="#ffffff" stroke="#a4431f" strokeWidth={1.5} />
+      <circle r={2.4} fill="#a4431f" />
+    </>
+  )
+}
+
+function LegendRoleIcon({ role }: { role: NodeRole }) {
+  const color = role === 'start' ? '#2a7f62' : '#a4431f'
+  return (
+    <svg className="legend-role-icon" width={30} height={16} viewBox="0 0 30 16" aria-hidden="true">
+      <rect x={1} y={1} width={28} height={14} rx={4} fill="#ffffff" stroke={color} strokeWidth={2.2} />
+      <g transform="translate(9 8)"><RoleGlyph role={role} /></g>
+    </svg>
+  )
+}
 
 function linkPath(link: StepLinkStats, positions: Map<string, Position>): string {
   const source = positions.get(link.fromKey)
@@ -132,6 +212,10 @@ export function ExploreStepDiagram({
   focusedArticleId,
   statusFilter,
   outDegreeDomainMax,
+  minTransitionSessions,
+  onChangeMinTransitionSessions,
+  controlsOpen,
+  onToggleControls,
   articleIdentifiers,
   articleOutLinks,
   articleCategories,
@@ -242,7 +326,7 @@ export function ExploreStepDiagram({
   const minimapJustified = shouldShowMinimap(layout, size)
   const minimapVisible = showMinimap && minimapJustified
   const minimap = useMemo(
-    () => minimapGeometry(layout, MINIMAP_MAX_WIDTH, MINIMAP_MAX_HEIGHT),
+    () => minimapGeometry(layout, MINIMAP_WIDTH, MINIMAP_HEIGHT),
     [layout],
   )
   const minimapViewport = useMemo(
@@ -275,6 +359,7 @@ export function ExploreStepDiagram({
     : inspectedLink
       ? `Sessions on ${articleLabel(options, inspectedLink.fromArticleId)} → ${articleLabel(options, inspectedLink.toArticleId)}`
       : null
+  const drawerOpen = inspectedNode !== null || inspectedSessionIds.length > 0
   const inspectedSessionSet = useMemo(
     () => new Set(inspectedSessionIds),
     [inspectedSessionIds],
@@ -345,7 +430,7 @@ export function ExploreStepDiagram({
       pairRef.current = pairKey
     }
     if (pairChanged || !userNavigatedRef.current) {
-      select(svg).call(behavior.transform, initialTransform(layout, size.width, size.height))
+      select(svg).call(behavior.transform, readableInitialTransform(layout, size.width, size.height))
     }
   }, [layout, size.width, size.height, pairKey])
 
@@ -524,7 +609,7 @@ export function ExploreStepDiagram({
       return
     }
     userNavigatedRef.current = true
-    select(svg).transition().duration(220).call(behavior.transform, initialTransform(layout, size.width, size.height))
+    select(svg).transition().duration(220).call(behavior.transform, readableInitialTransform(layout, size.width, size.height))
   }
 
   function panBy(dx: number, dy: number) {
@@ -641,112 +726,62 @@ export function ExploreStepDiagram({
 
   return (
     <section className="panel graph-panel" aria-label="Step-aligned navigation diagram">
-      <div className="graph-topbar">
-        <div className="graph-legend" aria-label="Diagram legend">
-          <div className="legend-row">
-            <span><i className="legend-line legend-forward" /> Forward transition</span>
-            <span><i className="legend-line legend-revisit" /> Revisit transition</span>
-            <span><i className="legend-line legend-back" /> Browser back click</span>
-            <span><i className="legend-line legend-highlight" /> Selected route</span>
-          </div>
-          <div className="legend-row">
-            <span><i className="legend-dot legend-start" /> Start</span>
-            <span><i className="legend-dot legend-target" /> Target</span>
-            <span><i className="legend-dot legend-revisit-node" /> Revisited article</span>
-            <span><i className="legend-dot legend-back-node" /> Backtrack arrival</span>
-            <span className="legend-edge-scale" aria-label="Continuous edge thickness by distinct sessions">
-              <span className="legend-scale-title">Edge sessions (√)</span>
-              {edgeSamples.map((sample) => (
-                <span key={sample.count} className="legend-edge-sample">
-                  <i style={{ borderTopWidth: `${sample.width.toFixed(2)}px` }} />
-                  <small>{sample.count}</small>
-                </span>
-              ))}
-            </span>
-            <span
-              className="legend-scale"
-              aria-label={colorLegendAria}
-            >
-              <span className="legend-scale-title">
-                {colorLegend.title}
-                {' '}
-                ({colorLegend.mapping === 'sqrt' ? '√' : 'linear'})
-              </span>
-              {colorLegend.domainMax > colorLegend.domainMin ? (
-                <>
-                  <small>{colorLegend.minLabel}</small>
-                  <i className="legend-gradient" style={{ background: nodeLegendGradient }} />
-                  <small>{colorLegend.maxLabel}</small>
-                </>
-              ) : (
-                <>
-                  <i
-                    className="legend-gradient is-single"
-                    style={{ background: nodeColorFromFraction(colorPalette, 0) }}
-                  />
-                  <small>
-                    {colorLegend.minLabel}
-                    {' '}
-                    {colorLegend.unit}
-                  </small>
-                </>
-              )}
-              {colorLegend.missingLabel ? (
-                <span className="legend-missing">
-                  <i style={{ background: NODE_MISSING_COLOR }} />
-                  <small>{colorLegend.missingLabel}</small>
-                </span>
-              ) : null}
-            </span>
-            {colorMode === 'completion' && completionFilterMessage ? (
-              <span className="legend-filter-note">{completionFilterMessage}</span>
-            ) : null}
-          </div>
-        </div>
+      <div className="graph-toolbar-row" role="toolbar" aria-label="Diagram controls">
+        <button
+          type="button"
+          className="secondary-button tb-toggle"
+          aria-expanded={controlsOpen}
+          onClick={onToggleControls}
+          title={controlsOpen ? 'Hide the task selectors and filters to enlarge the graph' : 'Show the task selectors and filters'}
+        >
+          {controlsOpen ? '▴' : '▾'} Task &amp; filters
+        </button>
+        <label className="tb-field">
+          <span>Color by</span>
+          <select
+            value={colorMode}
+            onChange={(event) => setColorMode(event.target.value as NodeColorMode)}
+            aria-label="Color nodes by"
+          >
+            {NODE_COLOR_MODE_OPTIONS.map((option) => (
+              <option key={option.mode} value={option.mode}>{option.label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="tb-field">
+          <span>Scheme</span>
+          <select
+            value={colorPalette}
+            onChange={(event) => setColorPalette(event.target.value as NodeColorPalette)}
+            aria-label="Color scheme"
+          >
+            {NODE_COLOR_PALETTE_OPTIONS.map((option) => (
+              <option key={option.palette} value={option.palette}>{option.label}</option>
+            ))}
+          </select>
+        </label>
+        <label
+          className="tb-field"
+          title="Hide transitions used by fewer sessions than this. Affects the diagram only; session counts stay the same."
+        >
+          <span>Min sessions per transition</span>
+          <input
+            type="number"
+            aria-label="Minimum transition sessions"
+            min={1}
+            value={minTransitionSessions}
+            onChange={(event) => onChangeMinTransitionSessions(
+              Math.max(1, Number(event.target.value) || 1),
+            )}
+          />
+        </label>
 
-        <div className="panel-heading graph-heading">
-            <div className="step-diagram-toolbar" aria-label="Diagram controls">
-              <label className="color-mode-control">
-                <span>Color nodes by</span>
-                <select
-                  value={colorMode}
-                  onChange={(event) => setColorMode(event.target.value as NodeColorMode)}
-                  aria-label="Color nodes by"
-                >
-                  {NODE_COLOR_MODE_OPTIONS.map((option) => (
-                    <option key={option.mode} value={option.mode}>{option.label}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="color-mode-control">
-                <span>Color scheme</span>
-                <select
-                  value={colorPalette}
-                  onChange={(event) => setColorPalette(event.target.value as NodeColorPalette)}
-                  aria-label="Color scheme"
-                >
-                  {NODE_COLOR_PALETTE_OPTIONS.map((option) => (
-                    <option key={option.palette} value={option.palette}>{option.label}</option>
-                  ))}
-                </select>
-              </label>
-              <button type="button" className="secondary-button" onClick={() => zoomBy(1.3)} aria-label="Zoom in">+</button>
-              <button type="button" className="secondary-button" onClick={() => zoomBy(1 / 1.3)} aria-label="Zoom out">−</button>
-              <button type="button" className="secondary-button" onClick={fitView} title="Fit the whole diagram into view">Fit</button>
-              <button type="button" className="secondary-button" onClick={resetView} title="Reset to the readable initial viewport">Reset</button>
-              {minimapJustified ? (
-                <button
-                  type="button"
-                  className="secondary-button"
-                  aria-pressed={showMinimap}
-                  onClick={() => setShowMinimap((current) => !current)}
-                  title="Show or hide the overview minimap"
-                >
-                  Minimap
-                </button>
-              ) : null}
-              <button type="button" className="text-button" onClick={clearSelection} title="Clear selection and return to the overview">Clear</button>
-            </div>
+        <div className="tb-group">
+          <button type="button" className="secondary-button" onClick={() => zoomBy(1.3)} aria-label="Zoom in">+</button>
+          <button type="button" className="secondary-button" onClick={() => zoomBy(1 / 1.3)} aria-label="Zoom out">−</button>
+          <button type="button" className="secondary-button" onClick={fitView} title="Fit the whole diagram into view">Fit</button>
+          <button type="button" className="secondary-button" onClick={resetView} title="Reset to the readable initial viewport">Reset</button>
+          <button type="button" className="text-button" onClick={clearSelection} title="Clear selection (Esc)">Clear</button>
         </div>
       </div>
 
@@ -769,13 +804,13 @@ export function ExploreStepDiagram({
         >
           <defs>
             <marker id="step-arrow-forward" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="strokeWidth" markerWidth="1.2" markerHeight="1.2" orient="auto">
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#65849a" />
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#4a6a80" />
             </marker>
             <marker id="step-arrow-revisit" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="strokeWidth" markerWidth="1.2" markerHeight="1.2" orient="auto">
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#9a6b25" />
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#8a5a14" />
             </marker>
             <marker id="step-arrow-back" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="strokeWidth" markerWidth="1.2" markerHeight="1.2" orient="auto">
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#82517d" />
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="#74406f" />
             </marker>
           </defs>
 
@@ -872,7 +907,18 @@ export function ExploreStepDiagram({
                 return null
               }
               const active = nodeIsActive(node)
-              const role = node.articleId === startId ? 'S' : node.articleId === targetId ? 'T' : null
+              const isStartOccurrence = node.step === 0 && node.articleId === startId
+              const role: NodeRole | null = isStartOccurrence
+                ? 'start'
+                : node.articleId === targetId ? 'target' : null
+              const countText = node.sessionCount > 1 ? String(node.sessionCount) : ''
+              const badgeCount = (node.revisitCount > 0 ? 1 : 0) + (node.backArrivalCount > 0 ? 1 : 0)
+              const rightReserve = NODE_PAD
+                + (countText ? countText.length * COUNT_CHAR_WIDTH + 3 : 0)
+                + badgeCount * BADGE_STEP
+              const labelX = position.x + NODE_PAD + (role ? ROLE_ICON_SIZE + 4 : 0)
+              const labelMaxWidth = position.x + position.width - rightReserve - labelX - 3
+              const centerY = position.y + position.height / 2
               const fill = nodeFill(node)
               const labelColors = readableNodeLabelColors(fill)
               const colorLines = nodeColorTooltipLines(node)
@@ -881,7 +927,7 @@ export function ExploreStepDiagram({
                 node.sessionCount > 1 ? 'is-shared' : '',
                 node.revisitCount > 0 ? 'has-revisit' : '',
                 node.backArrivalCount > 0 ? 'has-back' : '',
-                node.articleId === startId ? 'is-start' : '',
+                isStartOccurrence ? 'is-start' : '',
                 node.articleId === targetId ? 'is-target' : '',
                 focusedArticleId === node.articleId ? 'is-focused' : '',
                 highlightedNodes.has(node.key) ? 'is-highlighted' : '',
@@ -928,49 +974,52 @@ export function ExploreStepDiagram({
                     fill={fill}
                   />
                   {role ? (
-                    <text
+                    <g
                       className="step-node-role"
-                      x={position.x + 6}
-                      y={position.y + 13}
-                      style={{ fill: labelColors.fill, stroke: labelColors.halo }}
+                      transform={`translate(${position.x + NODE_PAD + ROLE_ICON_SIZE / 2} ${centerY})`}
+                      pointerEvents="none"
                     >
-                      {role}
-                    </text>
+                      <title>{role === 'start' ? 'Start article (step 0)' : 'Target article'}</title>
+                      <RoleGlyph role={role} />
+                    </g>
                   ) : null}
                   <text
                     className="step-node-label"
-                    x={position.x + (role ? 20 : 9)}
-                    y={position.y + 22}
+                    x={labelX}
+                    y={centerY}
+                    dominantBaseline="central"
                     style={{ fill: labelColors.fill, stroke: labelColors.halo }}
                   >
-                    {truncateText(articleLabel(options, node.articleId), role ? 13 : 16)}
+                    {fitLabel(articleLabel(options, node.articleId), labelMaxWidth)}
                   </text>
-                  {node.sessionCount > 1 ? (
+                  {countText ? (
                     <text
                       className="step-node-count"
-                      x={position.x + position.width - 8}
-                      y={position.y + 14}
+                      x={position.x + position.width - NODE_PAD}
+                      y={centerY}
+                      dominantBaseline="central"
                       textAnchor="end"
                       style={{ fill: labelColors.fill, stroke: labelColors.halo }}
                     >
-                      {node.sessionCount}
+                      {countText}
                     </text>
                   ) : null}
-                  {node.revisitCount > 0 || node.backArrivalCount > 0 ? (
+                  {badgeCount > 0 ? (
                     <g className="step-node-badges" pointerEvents="none">
                       {node.revisitCount > 0 ? (
                         <circle
                           className="step-node-badge is-revisit"
-                          cx={position.x + position.width - 10}
-                          cy={position.y + position.height - 9}
+                          cx={position.x + position.width - rightReserve + NODE_PAD / 2 + 1}
+                          cy={centerY}
                           r={3.2}
                         />
                       ) : null}
                       {node.backArrivalCount > 0 ? (
                         <circle
                           className="step-node-badge is-back"
-                          cx={position.x + position.width - (node.revisitCount > 0 ? 20 : 10)}
-                          cy={position.y + position.height - 9}
+                          cx={position.x + position.width - rightReserve + NODE_PAD / 2 + 1
+                            + (node.revisitCount > 0 ? BADGE_STEP : 0)}
+                          cy={centerY}
                           r={3.2}
                         />
                       ) : null}
@@ -982,47 +1031,99 @@ export function ExploreStepDiagram({
           </g>
         </svg>
 
-        {minimapVisible ? (
-          <svg
-            className="step-minimap"
-            width={minimap.width}
-            height={minimap.height}
-            viewBox={`0 0 ${minimap.width} ${minimap.height}`}
-            role="img"
-            aria-label="Overview minimap. Click or drag inside the minimap to move the visible area."
-            onPointerDown={handleMinimapPointerDown}
-            onPointerMove={handleMinimapPointerMove}
-            onPointerUp={handleMinimapPointerUp}
-            onPointerCancel={handleMinimapPointerUp}
-          >
-            {data.nodes.map((node) => {
-              const position = layout.positions.get(node.key)
-              if (!position) {
-                return null
-              }
-              return (
+        {minimapJustified ? (
+          <div className={`step-minimap-wrap${showMinimap ? '' : ' is-collapsed'}`}>
+            <button
+              type="button"
+              className="step-minimap-toggle"
+              aria-expanded={showMinimap}
+              onClick={() => setShowMinimap((current) => !current)}
+              title={showMinimap ? 'Collapse the minimap' : 'Show the minimap'}
+            >
+              Map {showMinimap ? '▾' : '▸'}
+            </button>
+            {minimapVisible ? (
+            <svg
+              className="step-minimap"
+              width={minimap.width}
+              height={minimap.height}
+              viewBox={`0 0 ${minimap.width} ${minimap.height}`}
+              role="img"
+              aria-label="Overview minimap. Click or drag inside the minimap to move the visible area."
+              onPointerDown={handleMinimapPointerDown}
+              onPointerMove={handleMinimapPointerMove}
+              onPointerUp={handleMinimapPointerUp}
+              onPointerCancel={handleMinimapPointerUp}
+            >
+              {data.nodes.map((node) => {
+                const position = layout.positions.get(node.key)
+                if (!position) {
+                  return null
+                }
+                return (
+                  <rect
+                    key={node.key}
+                    className={`step-minimap-node${node.step === 0 && node.articleId === startId ? ' is-start' : ''}${node.articleId === targetId ? ' is-target' : ''}`}
+                    x={position.x * minimap.scale}
+                    y={position.y * minimap.scale}
+                    width={Math.max(1.5, position.width * minimap.scale)}
+                    height={Math.max(1, position.height * minimap.scale)}
+                    rx={0.8}
+                  />
+                )
+              })}
+              {minimapViewport ? (
                 <rect
-                  key={node.key}
-                  className={`step-minimap-node${node.articleId === startId ? ' is-start' : ''}${node.articleId === targetId ? ' is-target' : ''}`}
-                  x={position.x * minimap.scale}
-                  y={position.y * minimap.scale}
-                  width={Math.max(1.5, position.width * minimap.scale)}
-                  height={Math.max(1, position.height * minimap.scale)}
-                  rx={0.8}
+                  className="step-minimap-viewport"
+                  x={minimapViewport.x}
+                  y={minimapViewport.y}
+                  width={Math.max(2, minimapViewport.width)}
+                  height={Math.max(2, minimapViewport.height)}
+                  rx={1.5}
                 />
-              )
-            })}
-            {minimapViewport ? (
-              <rect
-                className="step-minimap-viewport"
-                x={minimapViewport.x}
-                y={minimapViewport.y}
-                width={Math.max(2, minimapViewport.width)}
-                height={Math.max(2, minimapViewport.height)}
-                rx={1.5}
+              ) : null}
+            </svg>
+            ) : null}
+          </div>
+        ) : null}
+
+        {drawerOpen ? (
+          <aside className="graph-drawer" aria-label="Selection details">
+            <div className="graph-drawer-bar">
+              <span>Selection</span>
+              <button
+                type="button"
+                className="text-button"
+                onClick={clearSelection}
+                aria-label="Close details"
+              >
+                Close
+              </button>
+            </div>
+            {inspectedNode ? (
+              <ExploreNodeInspector
+                node={inspectedNode}
+                options={options}
+                records={records}
+                totalFilteredSessions={data.totalSessions}
+                articleIdentifiers={articleIdentifiers}
+                articleOutLinks={articleOutLinks}
+                articleCategories={articleCategories}
+                articleTextWordCount={articleTextWordCount}
               />
             ) : null}
-          </svg>
+            <ExploreSessionInspector
+              title={inspectedSessionTitle}
+              sessionIds={inspectedSessionIds}
+              options={options}
+              recordsById={recordById}
+              highlightedSessionId={highlightedSessionId}
+              isOpen={isSessionListOpen}
+              onToggle={() => setIsSessionListOpen((open) => !open)}
+              onSelectSession={selectSession}
+              onSendSessionToCompare={onSendSessionToCompare}
+            />
+          </aside>
         ) : null}
 
         {tooltip ? (
@@ -1034,55 +1135,89 @@ export function ExploreStepDiagram({
         ) : null}
       </div>
 
-      <div className="graph-status-line" aria-live="polite">
-        <span><strong>{data.totalSessions.toLocaleString()}</strong> filtered sessions</span>
-        <span>
-          {data.nodes.length.toLocaleString()} article positions
-          {' · '}
-          {data.links.length.toLocaleString()} transitions shown
-        </span>
-        {lastVisibleStep < data.totalStepCount - 1 ? (
-          <span>Steps 0–{lastVisibleStep} displayed of 0–{data.totalStepCount - 1} recorded</span>
-        ) : null}
-        {data.omittedLinkCount > 0 || data.omittedNodeCount > 0 ? (
-          <span className="graph-status-omitted">
-            Display filter hides {data.omittedLinkCount.toLocaleString()} transitions
-            {' and '}{data.omittedNodeCount.toLocaleString()} article positions;
-            session counts and statistics are unchanged.
+      <div className="graph-footer">
+        <div className="graph-legend" aria-label="Diagram legend">
+          <div className="legend-row">
+            <span><i className="legend-line legend-forward" /> Forward</span>
+            <span><i className="legend-line legend-revisit" /> Revisit</span>
+            <span><i className="legend-line legend-back" /> Back click</span>
+            <span><i className="legend-line legend-highlight" /> Selected route</span>
+            <span><LegendRoleIcon role="start" /> Start (step 0)</span>
+            <span><LegendRoleIcon role="target" /> Target</span>
+            <span><i className="legend-dot legend-revisit-node" /> Revisited</span>
+            <span><i className="legend-dot legend-back-node" /> Back arrival</span>
+          </div>
+          <div className="legend-row">
+            <span className="legend-edge-scale" aria-label="Continuous edge thickness by distinct sessions">
+              <span className="legend-scale-title">Edge sessions (√)</span>
+              {edgeSamples.map((sample) => (
+                <span key={sample.count} className="legend-edge-sample">
+                  <i style={{ borderTopWidth: `${sample.width.toFixed(2)}px` }} />
+                  <small>{sample.count}</small>
+                </span>
+              ))}
+            </span>
+            <span className="legend-scale" aria-label={colorLegendAria}>
+              <span className="legend-scale-title">
+                {colorLegend.title}
+                {' '}
+                ({colorLegend.mapping === 'sqrt' ? '√' : 'linear'})
+              </span>
+              {colorLegend.domainMax > colorLegend.domainMin ? (
+                <>
+                  <small>{colorLegend.minLabel}</small>
+                  <i className="legend-gradient" style={{ background: nodeLegendGradient }} />
+                  <small>{colorLegend.maxLabel}</small>
+                </>
+              ) : (
+                <>
+                  <i
+                    className="legend-gradient is-single"
+                    style={{ background: nodeColorFromFraction(colorPalette, 0) }}
+                  />
+                  <small>
+                    {colorLegend.minLabel}
+                    {' '}
+                    {colorLegend.unit}
+                  </small>
+                </>
+              )}
+              {colorLegend.missingLabel ? (
+                <span className="legend-missing">
+                  <i style={{ background: NODE_MISSING_COLOR }} />
+                  <small>{colorLegend.missingLabel}</small>
+                </span>
+              ) : null}
+            </span>
+            {colorMode === 'completion' && completionFilterMessage ? (
+              <span className="legend-filter-note">{completionFilterMessage}</span>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="graph-status-line" aria-live="polite">
+          <span>
+            {data.nodes.length.toLocaleString()} positions
+            {' · '}
+            {data.links.length.toLocaleString()} transitions
           </span>
-        ) : null}
-        {highlightedPath ? (
-          <span className={highlightedPathComplete ? 'graph-status-path' : 'graph-status-path is-warning'}>
-            Highlighting recorded session {highlightedPath.sessionId}
-            {highlightedPathComplete ? '' : ' (partially hidden by the display filter)'}
-          </span>
-        ) : null}
+          {lastVisibleStep < data.totalStepCount - 1 ? (
+            <span>Steps 0–{lastVisibleStep} of 0–{data.totalStepCount - 1}</span>
+          ) : null}
+          {data.omittedLinkCount > 0 || data.omittedNodeCount > 0 ? (
+            <span className="graph-status-omitted">
+              Hidden by display filter: {data.omittedLinkCount.toLocaleString()} transitions,
+              {' '}{data.omittedNodeCount.toLocaleString()} positions
+            </span>
+          ) : null}
+          {highlightedPath ? (
+            <span className={highlightedPathComplete ? 'graph-status-path' : 'graph-status-path is-warning'}>
+              Session {highlightedPath.sessionId}
+              {highlightedPathComplete ? '' : ' (partly hidden by display filter)'}
+            </span>
+          ) : null}
+        </div>
       </div>
-
-      {inspectedNode ? (
-        <ExploreNodeInspector
-          node={inspectedNode}
-          options={options}
-          records={records}
-          totalFilteredSessions={data.totalSessions}
-          articleIdentifiers={articleIdentifiers}
-          articleOutLinks={articleOutLinks}
-          articleCategories={articleCategories}
-          articleTextWordCount={articleTextWordCount}
-        />
-      ) : null}
-
-      <ExploreSessionInspector
-        title={inspectedSessionTitle}
-        sessionIds={inspectedSessionIds}
-        options={options}
-        recordsById={recordById}
-        highlightedSessionId={highlightedSessionId}
-        isOpen={isSessionListOpen}
-        onToggle={() => setIsSessionListOpen((open) => !open)}
-        onSelectSession={selectSession}
-        onSendSessionToCompare={onSendSessionToCompare}
-      />
     </section>
   )
 }

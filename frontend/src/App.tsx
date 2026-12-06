@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ComparePage } from './pages/ComparePage'
 import { ExplorePage } from './pages/ExplorePage'
+import { OverviewPage } from './pages/OverviewPage'
 import { PatternsPage } from './pages/PatternsPage'
 import {
   buildPairCountLookup,
@@ -23,6 +24,9 @@ function pageFromHash(hash: string): AppPage {
   }
   if (hash === '#/patterns') {
     return 'patterns'
+  }
+  if (hash === '#/overview') {
+    return 'overview'
   }
   return 'explore'
 }
@@ -247,6 +251,14 @@ export default function App() {
           >
             Patterns
           </a>
+          <a
+            href="#/overview"
+            className={page === 'overview' ? 'page-nav-link is-active' : 'page-nav-link'}
+            aria-current={page === 'overview' ? 'page' : undefined}
+            onClick={() => setPage('overview')}
+          >
+            Overview
+          </a>
         </nav>
       </header>
 
@@ -297,6 +309,17 @@ export default function App() {
               onSelectComparison={selectComparisonSession}
               onFocusArticle={focusArticle}
               onChangeStepIndex={changeStepIndex}
+            />
+          ) : page === 'overview' ? (
+            <OverviewPage
+              options={options}
+              records={currentRecords}
+              startId={selection.startId}
+              targetId={selection.targetId}
+              filters={selection.filters}
+              onChangeFilters={changeFilters}
+              onFocusArticle={focusArticle}
+              onClearSelection={clearExploreSelection}
             />
           ) : (
             <PatternsPage

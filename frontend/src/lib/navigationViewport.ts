@@ -70,6 +70,44 @@ export function initialTransform(
     .scale(scale)
 }
 
+export interface ReadableLayout extends LayoutSize {
+  positions: ReadonlyMap<string, { y: number; height: number }>
+  orderedColumns: ReadonlyArray<{ nodeKeys: readonly string[] }>
+}
+
+export const READABLE_MIN_SCALE = 1
+export const READABLE_MAX_SCALE = 1.2
+
+/**
+ * Readable default view: never below 1:1 so labels stay legible, anchored at the start
+ * column, and centred vertically on the first column when the graph is taller than the
+ * viewport. fitTransform still shows the whole graph.
+ */
+export function readableInitialTransform(
+  layout: ReadableLayout,
+  width: number,
+  height: number,
+): ZoomTransform {
+  if (!isPositive(width) || !isPositive(height) || !isPositive(layout.width) || !isPositive(layout.height)) {
+    return zoomIdentity
+  }
+  const fitScale = Math.min(width / layout.width, height / layout.height)
+  const k = Math.min(READABLE_MAX_SCALE, Math.max(READABLE_MIN_SCALE, fitScale))
+  const scaledHeight = layout.height * k
+  let ty = 0
+  if (scaledHeight > height) {
+    const centres = (layout.orderedColumns[0]?.nodeKeys ?? [])
+      .map((key) => layout.positions.get(key))
+      .filter((position): position is { y: number; height: number } => position !== undefined)
+      .map((position) => position.y + position.height / 2)
+    const focusY = centres.length > 0
+      ? centres.reduce((sum, value) => sum + value, 0) / centres.length
+      : 0
+    ty = Math.min(0, Math.max(height - scaledHeight, height * 0.4 - focusY * k))
+  }
+  return zoomIdentity.translate(4, ty).scale(k)
+}
+
 export function shouldShowMinimap(
   layout: LayoutSize,
   viewport: ViewportSize,

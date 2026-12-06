@@ -477,7 +477,7 @@ def _shortest_routes(
 def build_app_data(
     data_root: Path | None = None,
     *,
-    min_summary_support: int = 5,
+    min_summary_support: int = 1,
 ) -> dict[str, Any]:
     """Export session records, pair summaries, routes, and legacy detour aggregates."""
     if min_summary_support < 1:

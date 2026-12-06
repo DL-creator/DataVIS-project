@@ -8,6 +8,8 @@ interface PairSelectorProps {
   startOptions?: ArticleOption[]
   targetOptions?: ArticleOption[]
   showSwap?: boolean
+  /** Omits the stats grid and footnote; the host page shows counts and distance itself. */
+  compact?: boolean
   onChange: (startId: number | null, targetId: number | null) => void
 }
 
@@ -18,10 +20,10 @@ export function PairSelector({
   startOptions,
   targetOptions,
   showSwap = true,
+  compact = false,
   onChange,
 }: PairSelectorProps) {
   const sameArticle = selection.startId !== null && selection.startId === selection.targetId
-  const tooFew = pairCount !== null && pairCount.totalCount > 0 && pairCount.totalCount < 5
 
   return (
     <section
@@ -58,38 +60,36 @@ export function PairSelector({
         />
       </div>
 
-      <dl className="pair-status-counts">
-        <div>
-          <dt>Finished</dt>
-          <dd>{pairCount?.finishedCount.toLocaleString() ?? '0'}</dd>
-        </div>
-        <div>
-          <dt>Unfinished</dt>
-          <dd>{pairCount?.unfinishedCount.toLocaleString() ?? '0'}</dd>
-        </div>
-        <div>
-          <dt>Initial distance</dt>
-          <dd>{pairCount?.initialDistance ?? '—'}</dd>
-        </div>
-        <div>
-          <dt>Total sessions</dt>
-          <dd>{(pairCount?.totalCount ?? 0).toLocaleString()}</dd>
-        </div>
-      </dl>
+      {compact ? null : (
+        <dl className="pair-status-counts">
+          <div>
+            <dt>Finished</dt>
+            <dd>{pairCount?.finishedCount.toLocaleString() ?? '0'}</dd>
+          </div>
+          <div>
+            <dt>Unfinished</dt>
+            <dd>{pairCount?.unfinishedCount.toLocaleString() ?? '0'}</dd>
+          </div>
+          <div>
+            <dt>Initial distance</dt>
+            <dd>{pairCount?.initialDistance ?? '—'}</dd>
+          </div>
+          <div>
+            <dt>Total sessions</dt>
+            <dd>{(pairCount?.totalCount ?? 0).toLocaleString()}</dd>
+          </div>
+        </dl>
+      )}
 
       {sameArticle ? (
         <p className="callout">Choose two different articles to inspect a navigation task.</p>
       ) : null}
-      {tooFew ? (
-        <p className="callout">
-          This pair has too few resolvable sessions for pattern interpretation. Counts are still
-          shown; detailed routes are available from five sessions upward.
+      {compact ? null : (
+        <p className="footnote">
+          Finished targets are inferred from the final effective article; unfinished targets come
+          from the recorded target field.
         </p>
-      ) : null}
-      <p className="footnote">
-        Finished targets are inferred from the final effective article; unfinished targets come
-        from the recorded target field.
-      </p>
+      )}
     </section>
   )
 }

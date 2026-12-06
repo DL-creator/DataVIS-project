@@ -3618,3 +3618,553 @@ summary:focus-visible {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ==========================================================================
+   Explore: compact layout
+   Appended last so it wins over the earlier explore/graph rules.
+   ========================================================================== */
+
+.explore-layout {
+  gap: 6px;
+}
+
+.explore-views {
+  padding-right: 0;
+}
+
+.explore-controls {
+  grid-template-columns: minmax(260px, 0.5fr) minmax(0, 2fr);
+  gap: 6px;
+}
+
+.explore-controls .panel {
+  padding: 8px 10px;
+}
+
+/* ---- Filter panel: one summary line + one control row ------------------ */
+
+.filter-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.filter-panel .filter-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.filter-panel .filter-count strong {
+  font-size: 0.95rem;
+}
+
+.filter-panel .filter-count > span {
+  display: inline;
+  color: #566878;
+  font-size: 0.74rem;
+}
+
+.filter-note {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #edf2f5;
+  color: #48596a;
+  font-weight: 700;
+}
+
+.filter-panel .filter-count > .filter-note {
+  font-size: 0.7rem;
+}
+
+.filter-note.is-good {
+  background: #e4f2e8;
+  color: #23613a;
+}
+
+.filter-note.is-warn {
+  background: #fff5e8;
+  color: #9a5a17;
+}
+
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px 14px;
+}
+
+.filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.filter-field-title {
+  color: #566878;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.filter-checks {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 28px;
+}
+
+.filter-checks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #314456;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.filter-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #6b7b89;
+}
+
+.filter-range select {
+  width: auto;
+  min-width: 112px;
+}
+
+/* ---- Graph panel: toolbar, canvas, footer ------------------------------ */
+
+.explore-views > .graph-panel {
+  padding: 6px 8px;
+}
+
+.graph-toolbar-row {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 6px;
+}
+
+.tb-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #4f6070;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tb-field select,
+.tb-field input {
+  height: 26px;
+  padding: 2px 6px;
+  border: 1px solid #c5d0d9;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #23333f;
+  font-size: 0.74rem;
+}
+
+.tb-field select {
+  max-width: 160px;
+}
+
+.tb-field input[type='number'] {
+  width: 52px;
+}
+
+.tb-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.tb-group .secondary-button,
+.tb-group .text-button {
+  min-width: 28px;
+  height: 26px;
+  padding: 2px 8px;
+  font-size: 0.74rem;
+}
+
+.explore-graph-dashboard .step-diagram-canvas {
+  min-height: 360px;
+}
+
+.graph-footer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 16px;
+  margin-top: 6px;
+}
+
+.graph-footer .graph-legend {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin: 0;
+}
+
+.graph-footer .legend-row {
+  flex: 0 1 auto;
+}
+
+.graph-footer .graph-status-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  color: #566878;
+  font-size: 0.7rem;
+}
+
+/* Minimap: small, translucent, collapsible; bottom-left so the drawer owns the right edge. */
+.step-minimap-wrap {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  opacity: 0.7;
+  transition: opacity 0.15s;
+}
+
+.step-minimap-wrap:hover,
+.step-minimap-wrap:focus-within {
+  opacity: 1;
+}
+
+.step-minimap-toggle {
+  padding: 1px 7px;
+  border: 1px solid #c5d0d9;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #48596a;
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.step-minimap-wrap .step-minimap {
+  position: static;
+  box-shadow: none;
+}
+
+/* ---- Start / target icons ---------------------------------------------- */
+
+.step-node .step-node-role {
+  stroke: none;
+  paint-order: normal;
+}
+
+.legend-role-icon {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+/* ---- Edge contrast (widths are untouched: they encode session frequency) -- */
+
+.step-link-line {
+  opacity: 0.8;
+  stroke: #4a6a80;
+}
+
+.step-link.is-revisit .step-link-line {
+  stroke: #8a5a14;
+}
+
+.step-link.is-back .step-link-line {
+  stroke: #74406f;
+}
+
+.step-link.is-highlighted .step-link-line {
+  opacity: 1;
+}
+
+.legend-line {
+  border-top-color: #4a6a80;
+}
+
+.legend-line.legend-revisit {
+  border-top-color: #8a5a14;
+}
+
+.legend-line.legend-back {
+  border-top-color: #74406f;
+}
+
+.legend-line.legend-highlight {
+  border-top-color: #a4431f;
+}
+
+.legend-edge-sample i {
+  border-top-color: #4a6a80;
+}
+
+/* ---- Wider article selectors ------------------------------------------- */
+
+.explore-controls {
+  grid-template-columns: minmax(440px, 1.3fr) minmax(0, 1fr);
+}
+
+.explore-controls .combobox-list {
+  right: auto;
+  width: max-content;
+  min-width: 100%;
+  max-width: min(640px, 90vw);
+}
+
+@media (max-width: 1180px) {
+  .explore-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- Details drawer (overlay: the canvas never resizes on selection) --- */
+
+.graph-drawer {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 4;
+  width: min(380px, 46%);
+  overflow-y: auto;
+  border: 1px solid #c5d0d9;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 6px 20px rgba(30, 42, 54, 0.16);
+}
+
+.graph-drawer-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  border-bottom: 1px solid #e1e8ed;
+  background: #f6f9fc;
+  color: #566878;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.graph-drawer .node-context-panel {
+  margin: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 0;
+}
+
+.graph-drawer .node-context-metrics {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.graph-drawer .node-choice-list li {
+  grid-template-columns: minmax(80px, 1fr) minmax(40px, 0.7fr) auto;
+}
+
+.graph-drawer .step-session-inspector {
+  margin: 0 10px 10px;
+}
+
+@media (max-width: 980px) {
+  .explore-graph-dashboard .step-diagram-canvas {
+    height: 70vh;
+  }
+
+  .graph-drawer {
+    width: min(380px, 92%);
+  }
+
+  .tb-group {
+    margin-left: 0;
+  }
+}
+
+/* ---- Explore: flat control band instead of stacked cards ----------------- */
+
+.explore-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 6px 18px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #d5dde4;
+}
+
+.explore-controls .panel {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Lets the summary line sit beside the selectors and the filters span the full width. */
+.explore-controls .filter-panel {
+  display: contents;
+}
+
+.explore-controls .filter-summary-row {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+  padding-bottom: 6px;
+}
+
+.explore-controls .filter-row {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  gap: 6px 20px;
+}
+
+@media (max-width: 1180px) {
+  .explore-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .explore-controls .filter-summary-row {
+    grid-column: 1;
+    grid-row: 2;
+    padding-bottom: 0;
+  }
+
+  .explore-controls .filter-row {
+    grid-row: 3;
+  }
+}
+
+/* Status as plain text, not pills. */
+.filter-note,
+.filter-note.is-good,
+.filter-note.is-warn,
+.filter-panel .filter-count > .filter-note {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font-weight: 600;
+}
+
+.filter-note.is-good {
+  color: #23613a;
+}
+
+.filter-note.is-warn {
+  color: #9a5a17;
+}
+
+/* One radius for every control; the graph is the only framed object. */
+.explore-controls .combobox-input,
+.tb-field select,
+.tb-field input,
+.filter-row select,
+.filter-row input[type='number'],
+.tb-group .secondary-button,
+.step-minimap-toggle {
+  border-radius: 4px;
+}
+
+.explore-views > .graph-panel {
+  border-radius: 4px;
+  box-shadow: none;
+}
+
+.graph-footer .legend-scale-title {
+  font-weight: 500;
+}
+
+/* ---- Collapsed task + filters strip -------------------------------------- */
+
+.explore-summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  padding: 0 0 6px;
+  border-bottom: 1px solid #d5dde4;
+  color: #566878;
+  font-size: 0.8rem;
+}
+
+.explore-summary-task {
+  color: #15212c;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.tb-toggle {
+  height: 26px;
+  padding: 2px 10px;
+  border-radius: 4px;
+  font-size: 0.74rem;
+  white-space: nowrap;
+}
+
+/* ---- Control scale: match the density of the graph, drop heavy native borders ---- */
+
+.explore-controls .field-label {
+  margin-bottom: 3px;
+  color: #566878;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.explore-controls .combobox-input {
+  padding: 6px 32px 6px 10px;
+  font-size: 0.86rem;
+}
+
+.explore-controls .filter-row select,
+.explore-controls .filter-row input[type='number'] {
+  height: 26px;
+  padding: 2px 6px;
+  border: 1px solid #c5d0d9;
+  background: #ffffff;
+  color: #23333f;
+  font-size: 0.78rem;
+}
+
+.explore-controls .filter-row input[type='number'] {
+  width: 46px;
+}
+
+.explore-controls .filter-row input[type='checkbox'] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+
+.explore-controls .filter-field-title {
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.graph-footer .graph-legend .legend-scale-title {
+  color: #536575;
+  font-weight: 400;
+}

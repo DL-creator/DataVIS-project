@@ -1,5 +1,6 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { ExploreFilterPanel } from '../components/ExploreFilterPanel'
+import type { FilterPanelNote } from '../components/ExploreFilterPanel'
 import { ExploreStepDiagram } from '../components/ExploreStepDiagram'
 import { articleLabel } from '../lib/sessionRecords'
 import { PairSelector } from '../components/PairSelector'
@@ -61,6 +62,7 @@ export function ExplorePage({
   onClearSelection,
 }: ExplorePageProps) {
   const filters = selection.filters
+  const [controlsOpen, setControlsOpen] = useState(true)
 
   const filtered = useMemo(() => filterSessionRecords(records, filters), [records, filters])
   const counts = useMemo(() => countSessionStatuses(filtered), [filtered])
@@ -151,20 +153,72 @@ export function ExplorePage({
 
   const emptyState = filtered.length === 0 && !route ? describeEmptyState() : null
 
-  const routeBadge = routeInfo.status === 'verified'
-    ? `${routeInfo.distance ?? '—'} ${routeInfo.distance === 1 ? 'click' : 'clicks'}`
-    : routeInfo.status === 'unreachable'
-      ? 'No directed route'
-      : 'Route failed verification'
+  // The full shortest route lives on Compare; Explore keeps only its distance.
+  const notes: FilterPanelNote[] = []
+  if (routeInfo.status === 'verified') {
+    const distance = routeInfo.distance
+    notes.push({
+      label: `Shortest: ${distance ?? '—'} ${distance === 1 ? 'click' : 'clicks'}`,
+      tone: 'good',
+      title: routeInfo.note,
+    })
+  } else if (routeInfo.status === 'unreachable') {
+    notes.push({ label: 'No directed route', tone: 'neutral', title: routeInfo.note })
+  } else if (routeInfo.status === 'mismatch') {
+    notes.push({ label: 'Route failed verification', tone: 'warn', title: routeInfo.note })
+  } else if (pairCount?.initialDistance != null) {
+    notes.push({
+      label: `Shortest: ${pairCount.initialDistance} ${pairCount.initialDistance === 1 ? 'click' : 'clicks'}`,
+      tone: 'neutral',
+    })
+  }
+  if (!emptyState && !hasEnoughSessions) {
+    notes.push({
+      label: `Under ${minSupport} sessions: exploratory`,
+      tone: 'warn',
+      title: `Fewer than ${minSupport} sessions match, so treat patterns here as exploratory.`,
+    })
+  }
+
+  // An unfinished task selection can't be hidden: the user has to be able to pick a pair.
+  const showControls = controlsOpen || emptyState !== null
+  const normalizeFilters = (value: ExploreFilters) => JSON.stringify({
+    ...value,
+    minTransitionSessions: 0,
+    statuses: [...value.statuses].sort(),
+  })
+  const filtersActive = normalizeFilters(filters) !== normalizeFilters(DEFAULT_EXPLORE_FILTERS)
 
   return (
     <div className="page-layout explore-layout">
+      {!showControls ? (
+        <section className="explore-summary-strip" aria-label="Current task and filters">
+          <span className="explore-summary-task">
+            {selection.startId !== null ? articleLabel(options, selection.startId) : '—'}
+            {' → '}
+            {selection.targetId !== null ? articleLabel(options, selection.targetId) : '—'}
+          </span>
+          <span>
+            {counts.total.toLocaleString()} {counts.total === 1 ? 'session' : 'sessions'}
+            {' · '}{counts.finished.toLocaleString()} finished
+            {' · '}{counts.unfinished.toLocaleString()} unfinished
+          </span>
+          {notes.map((note) => (
+            <span key={note.label} className={`filter-note is-${note.tone}`} title={note.title}>
+              {note.label}
+            </span>
+          ))}
+          {filtersActive ? <span className="filter-note is-warn">Filters active</span> : null}
+          <button type="button" className="text-button" onClick={() => setControlsOpen(true)}>Edit</button>
+        </section>
+      ) : (
       <section className="explore-controls" aria-label="Task and filters">
         <PairSelector
           options={options}
           startOptions={startOptions}
           targetOptions={targetOptions}
           showSwap={false}
+          compact
           selection={selection}
           pairCount={pairCount}
           onChange={handleChangePair}
@@ -175,11 +229,14 @@ export function ExplorePage({
           filteredTotal={counts.total}
           filteredFinished={counts.finished}
           filteredUnfinished={counts.unfinished}
+          pairTotal={pairCount?.totalCount ?? null}
           defaultStepCount={stepData.totalStepCount}
+          notes={notes}
           onChange={onChangeFilters}
           onReset={() => onChangeFilters(DEFAULT_EXPLORE_FILTERS)}
         />
       </section>
+      )}
 
       <div className="explore-dashboard explore-graph-dashboard">
         <div className="explore-results">
@@ -202,12 +259,6 @@ export function ExplorePage({
               </section>
             ) : (
               <>
-                {!hasEnoughSessions ? (
-                  <p className="callout">
-                    Fewer than {minSupport} sessions match, so treat patterns here as exploratory.
-                  </p>
-                ) : null}
-
                 <ExploreStepDiagram
                   data={stepData}
                   options={options}
@@ -218,6 +269,13 @@ export function ExplorePage({
                   focusedArticleId={selection.focusedArticleId}
                   statusFilter={filters.statuses}
                   outDegreeDomainMax={outDegreeDomainMax}
+                  controlsOpen={showControls}
+                  onToggleControls={() => setControlsOpen((open) => !open)}
+                  minTransitionSessions={filters.minTransitionSessions}
+                  onChangeMinTransitionSessions={(minTransitionSessions) => onChangeFilters({
+                    ...filters,
+                    minTransitionSessions,
+                  })}
                   articleIdentifiers={articleIdentifiers}
                   articleOutLinks={articleOutLinks}
                   articleCategories={articleCategories}
@@ -227,35 +285,6 @@ export function ExplorePage({
                   onSendSessionToCompare={onSendSessionToCompare}
                   onClearSelection={onClearSelection}
                 />
-
-                {routeInfo.status !== 'missing' ? (
-                  <section className="panel explore-route-reference" aria-labelledby="explore-route-title">
-                    <div className="panel-heading">
-                      <div>
-                        <h2 id="explore-route-title">Shortest route</h2>
-                        <p className="subtle">A reference for comparison, not a recorded session.</p>
-                      </div>
-                      <span className={routeInfo.status === 'verified' ? 'badge badge-good' : 'badge'}>
-                        {routeBadge}
-                      </span>
-                    </div>
-
-                    {routeInfo.status === 'verified' ? (
-                      <ol className="shortest-route-sequence">
-                        {routeInfo.articleIds.map((articleId, index) => (
-                          <li key={`${index}-${articleId}`}>
-                            <span className="shortest-route-index">{index}</span>
-                            <span>{articleLabel(options, articleId)}</span>
-                          </li>
-                        ))}
-                      </ol>
-                    ) : null}
-
-                    <p className={routeInfo.status === 'mismatch' ? 'callout' : 'footnote'}>
-                      {routeInfo.note}
-                    </p>
-                  </section>
-                ) : null}
               </>
             )}
           </div>
