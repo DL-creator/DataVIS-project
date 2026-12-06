@@ -6,9 +6,15 @@ import type {
 } from 'react'
 import { select, zoom, zoomIdentity } from 'd3'
 import type { ZoomBehavior, ZoomTransform } from 'd3'
-import { orderStepColumnsByBarycenter } from '../lib/navigationGraph'
+import { orderStepColumnsByBarycenter, stepNodeKey } from '../lib/navigationGraph'
 import { ExploreNodeInspector } from './ExploreNodeInspector'
 import { ExploreSessionInspector } from './ExploreSessionInspector'
+import { ShortestRouteStrip } from './ShortestRouteStrip'
+import {
+  distancesToTarget,
+  occurrenceRoute,
+  type LinkGraph,
+} from '../lib/shortestPath'
 import {
   centeredTransform,
   fitTransform,
@@ -19,7 +25,7 @@ import {
   shouldShowMinimap,
   viewportRectInMinimap,
 } from '../lib/navigationViewport'
-import { articleLabel, truncateText } from '../lib/sessionRecords'
+import { articleLabel } from '../lib/sessionRecords'
 import {
   COMPLETION_RATE_DOMAIN,
   DEFAULT_NODE_COLOR_PALETTE,
@@ -63,6 +69,7 @@ interface ExploreStepDiagramProps {
   articleOutLinks: Array<string[] | null>
   articleCategories: Array<string[] | null>
   articleTextWordCount: Array<number | null>
+  linkGraph: LinkGraph
   onFocusArticle: (articleId: number | null) => void
   onSelectSession: (sessionId: string) => void
   onSendSessionToCompare: (sessionId: string) => void
@@ -220,6 +227,7 @@ export function ExploreStepDiagram({
   articleOutLinks,
   articleCategories,
   articleTextWordCount,
+  linkGraph,
   onFocusArticle,
   onSelectSession,
   onSendSessionToCompare,
@@ -241,6 +249,9 @@ export function ExploreStepDiagram({
   const [hoveredLink, setHoveredLink] = useState<StepLinkStats | null>(null)
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
   const [showMinimap, setShowMinimap] = useState(true)
+  const [showGlobalRoute, setShowGlobalRoute] = useState(false)
+  const [showShortestRouteFromHere, setShowShortestRouteFromHere] = useState(false)
+  const [panelHoveredDestinationId, setPanelHoveredDestinationId] = useState<string | null>(null)
   const [colorMode, setColorMode] = useState<NodeColorMode>('frequency')
   const [colorPalette, setColorPalette] = useState<NodeColorPalette>(() => (
     typeof window === 'undefined'
@@ -382,6 +393,31 @@ export function ExploreStepDiagram({
     ? data.columns[data.columns.length - 1].step
     : 0
 
+  const distances = useMemo(
+    () => distancesToTarget(linkGraph, targetId),
+    [linkGraph, targetId],
+  )
+  const globalRoute = useMemo(
+    () => startId === null
+      ? null
+      : occurrenceRoute(distances, startId, targetId),
+    [distances, startId, targetId],
+  )
+  const shortestRouteFromHere = useMemo(
+    () => inspectedNode === null
+      ? null
+      : occurrenceRoute(distances, inspectedNode.articleId, targetId),
+    [distances, inspectedNode, targetId],
+  )
+  const hoveredDestinationIdentifier = panelHoveredDestinationId
+    ?? (hoveredLink && inspectedNode && hoveredLink.fromKey === inspectedNode.key
+      ? articleIdentifiers[hoveredLink.toArticleId] ?? null
+      : null)
+  const panelHighlightedDestinationId = panelHoveredDestinationId === null
+    ? null
+    : linkGraph.idByIdentifier.get(panelHoveredDestinationId) ?? null
+  const sessionPathVisible = selectedNodeKey === null && highlightedPath !== null
+
   useEffect(() => {
     const element = containerRef.current
     if (!element) {
@@ -445,11 +481,18 @@ export function ExploreStepDiagram({
     setHoveredNode(null)
     setHoveredLink(null)
     setTooltip(null)
+    setPanelHoveredDestinationId(null)
   }, [data])
 
   useEffect(() => {
     setHighlightedSessionId(primarySessionId)
   }, [primarySessionId])
+
+  useEffect(() => {
+    if (selectedNodeKey === null) {
+      setShowShortestRouteFromHere(false)
+    }
+  }, [selectedNodeKey])
 
   function nodeEncodedValue(node: StepNodeStats): number | null {
     switch (colorMode) {
@@ -524,45 +567,64 @@ export function ExploreStepDiagram({
   }
 
   function nodeIsActive(node: StepNodeStats): boolean {
-    if (highlightedPath && highlightedNodes.has(node.key)) {
-      return true
-    }
-    if (inspectedSessionSet.size > 0) {
-      if (node.sessionIds.some((sessionId) => inspectedSessionSet.has(sessionId))) {
-        return true
-      }
-    }
+    // Temporary hover always takes visual precedence, but never clears the
+    // persistent occurrence selection held in state.
     if (hoveredLink) {
       return hoveredLink.fromKey === node.key || hoveredLink.toKey === node.key
     }
     if (hoveredNode) {
       return hoveredNode.key === node.key || hoveredNode.articleId === node.articleId
     }
-    if (focusedArticleId !== null) {
+    if (
+      panelHighlightedDestinationId !== null
+      && inspectedNode !== null
+      && node.step === inspectedNode.step + 1
+      && node.articleId === panelHighlightedDestinationId
+    ) {
+      return true
+    }
+    if (inspectedSessionSet.size > 0) {
+      if (inspectedNode && node.key === inspectedNode.key) {
+        return true
+      }
+      return node.sessionIds.some((sessionId) => inspectedSessionSet.has(sessionId))
+    }
+    if (highlightedPath && highlightedNodes.has(node.key)) {
+      return true
+    }
+    if (focusedArticleId !== null && selectedNodeKey === null) {
       return node.articleId === focusedArticleId
     }
     return true
   }
 
   function linkIsActive(link: StepLinkStats): boolean {
-    if (highlightedPath && highlightedLinks.has(link.key)) {
-      return true
-    }
-    if (inspectedSessionSet.size > 0) {
-      if (link.sessionIds.some((sessionId) => inspectedSessionSet.has(sessionId))) {
-        return true
-      }
-    }
     if (hoveredLink) {
       return hoveredLink.key === link.key
     }
     if (hoveredNode) {
       return link.fromKey === hoveredNode.key || link.toKey === hoveredNode.key
     }
-    if (focusedArticleId !== null) {
+    if (inspectedSessionSet.size > 0) {
+      return link.sessionIds.some((sessionId) => inspectedSessionSet.has(sessionId))
+    }
+    if (highlightedPath && highlightedLinks.has(link.key)) {
+      return true
+    }
+    if (focusedArticleId !== null && selectedNodeKey === null) {
       return link.fromArticleId === focusedArticleId || link.toArticleId === focusedArticleId
     }
     return true
+  }
+
+  function selectOccurrence(step: number, articleId: number) {
+    const key = stepNodeKey(step, articleId)
+    if (data.nodes.some((node) => node.key === key)) {
+      setSelectedNodeKey(key)
+      setSelectedLinkKey(null)
+      setIsSessionListOpen(false)
+      setPanelHoveredDestinationId(null)
+    }
   }
 
   function selectSession(sessionId: string) {
@@ -578,6 +640,8 @@ export function ExploreStepDiagram({
     setSelectedNodeKey(null)
     setSelectedLinkKey(null)
     setIsSessionListOpen(false)
+    setShowShortestRouteFromHere(false)
+    setPanelHoveredDestinationId(null)
     onFocusArticle(null)
     onClearSelection()
   }
@@ -776,6 +840,25 @@ export function ExploreStepDiagram({
           />
         </label>
 
+        <button
+          type="button"
+          className={showGlobalRoute ? 'secondary-button is-active' : 'secondary-button'}
+          aria-pressed={showGlobalRoute}
+          disabled={startId === null || targetId === null}
+          onClick={() => {
+            setShowGlobalRoute((current) => {
+              const next = !current
+              if (next) {
+                setShowShortestRouteFromHere(false)
+              }
+              return next
+            })
+          }}
+          title="Show one shortest directed route between the selected start and target articles, using the original Wikipedia hyperlink graph"
+        >
+          {showGlobalRoute ? 'Hide shortest possible route' : 'Show shortest possible route'}
+        </button>
+
         <div className="tb-group">
           <button type="button" className="secondary-button" onClick={() => zoomBy(1.3)} aria-label="Zoom in">+</button>
           <button type="button" className="secondary-button" onClick={() => zoomBy(1 / 1.3)} aria-label="Zoom out">−</button>
@@ -786,6 +869,31 @@ export function ExploreStepDiagram({
       </div>
 
       <div className="step-diagram-canvas" ref={containerRef}>
+        {showGlobalRoute || (showShortestRouteFromHere && inspectedNode) ? (
+          <div className="shortest-route-overlay">
+            {showGlobalRoute && globalRoute ? (
+              <ShortestRouteStrip
+                variant="global"
+                status={globalRoute.status}
+                articleIds={globalRoute.articleIds}
+                distance={globalRoute.distance}
+                options={options}
+                onClose={() => setShowGlobalRoute(false)}
+              />
+            ) : null}
+            {showShortestRouteFromHere && inspectedNode && shortestRouteFromHere ? (
+              <ShortestRouteStrip
+                variant="occurrence"
+                status={shortestRouteFromHere.status}
+                articleIds={shortestRouteFromHere.articleIds}
+                distance={shortestRouteFromHere.distance}
+                options={options}
+                startStep={inspectedNode.step}
+                onClose={() => setShowShortestRouteFromHere(false)}
+              />
+            ) : null}
+          </div>
+        ) : null}
         <svg
           ref={svgRef}
           className="step-diagram-svg"
@@ -840,11 +948,15 @@ export function ExploreStepDiagram({
                 return null
               }
               const width = edgeWidth(link.sessionCount, maxLinkSessions)
-              const isHighlighted = highlightedLinks.has(link.key)
+              const isHighlighted = sessionPathVisible && highlightedLinks.has(link.key)
+              const isPanelHighlighted = panelHighlightedDestinationId !== null
+                && inspectedNode !== null
+                && link.fromKey === inspectedNode.key
+                && link.toArticleId === panelHighlightedDestinationId
               return (
                 <g
                   key={link.key}
-                  className={`step-link is-${link.kind}${isHighlighted ? ' is-highlighted' : ''}${active ? '' : ' is-dim'}`}
+                  className={`step-link is-${link.kind}${isHighlighted ? ' is-highlighted' : ''}${isPanelHighlighted ? ' is-panel-highlighted' : ''}${active ? '' : ' is-dim'}`}
                 >
                   <path
                     className="step-link-hit"
@@ -929,8 +1041,15 @@ export function ExploreStepDiagram({
                 node.backArrivalCount > 0 ? 'has-back' : '',
                 isStartOccurrence ? 'is-start' : '',
                 node.articleId === targetId ? 'is-target' : '',
-                focusedArticleId === node.articleId ? 'is-focused' : '',
-                highlightedNodes.has(node.key) ? 'is-highlighted' : '',
+                selectedNodeKey === node.key ? 'is-selected-occurrence' : '',
+                panelHighlightedDestinationId !== null
+                  && inspectedNode !== null
+                  && node.step === inspectedNode.step + 1
+                  && node.articleId === panelHighlightedDestinationId
+                  ? 'is-panel-highlighted'
+                  : '',
+                focusedArticleId === node.articleId && selectedNodeKey === null ? 'is-focused' : '',
+                sessionPathVisible && highlightedNodes.has(node.key) ? 'is-highlighted' : '',
                 active ? '' : 'is-dim',
               ].filter(Boolean).join(' ')
               return (
@@ -942,7 +1061,8 @@ export function ExploreStepDiagram({
                     setSelectedNodeKey(node.key)
                     setSelectedLinkKey(null)
                     setIsSessionListOpen(false)
-                    onFocusArticle(focusedArticleId === node.articleId ? null : node.articleId)
+                    setPanelHoveredDestinationId(null)
+                    onFocusArticle(node.articleId)
                   }}
                   onMouseMove={(event) => {
                     setHoveredNode(node)
@@ -1110,6 +1230,28 @@ export function ExploreStepDiagram({
                 articleOutLinks={articleOutLinks}
                 articleCategories={articleCategories}
                 articleTextWordCount={articleTextWordCount}
+                targetId={targetId}
+                distances={distances}
+                identifierToId={linkGraph.idByIdentifier}
+                shortestRouteFromHere={shortestRouteFromHere}
+                showShortestRouteFromHere={showShortestRouteFromHere}
+                onToggleShortestRouteFromHere={() => {
+                  setShowShortestRouteFromHere((current) => {
+                    const next = !current
+                    if (next) {
+                      setShowGlobalRoute(false)
+                    }
+                    return next
+                  })
+                }}
+                hoveredDestinationIdentifier={hoveredDestinationIdentifier}
+                onHoverDestination={setPanelHoveredDestinationId}
+                onSelectDestination={(identifier) => {
+                  const destinationId = linkGraph.idByIdentifier.get(identifier)
+                  if (destinationId !== undefined) {
+                    selectOccurrence(inspectedNode.step + 1, destinationId)
+                  }
+                }}
               />
             ) : null}
             <ExploreSessionInspector
@@ -1142,6 +1284,7 @@ export function ExploreStepDiagram({
             <span><i className="legend-line legend-revisit" /> Revisit</span>
             <span><i className="legend-line legend-back" /> Back click</span>
             <span><i className="legend-line legend-highlight" /> Selected route</span>
+            <span><i className="legend-line legend-theoretical" /> Theoretical shortest route (strip)</span>
             <span><LegendRoleIcon role="start" /> Start (step 0)</span>
             <span><LegendRoleIcon role="target" /> Target</span>
             <span><i className="legend-dot legend-revisit-node" /> Revisited</span>

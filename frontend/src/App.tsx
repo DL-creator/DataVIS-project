@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ComparePage } from './pages/ComparePage'
 import { ExplorePage } from './pages/ExplorePage'
 import { OverviewPage } from './pages/OverviewPage'
 import { PatternsPage } from './pages/PatternsPage'
@@ -9,19 +8,17 @@ import {
   findArticleId,
   chooseDefaultPair,
   filterSessionsByPair,
-  buildSuggestedPairs,
 } from './lib/articlePairs'
 import {
   DEFAULT_EXPLORE_FILTERS,
+  filterSessionRecords,
   findPairCount,
   findShortestRoute,
 } from './lib/exploreSessions'
+import { suggestComparisonRecord } from './lib/sessionComparison'
 import type { AppData, AppPage, ExploreFilters, SelectionState, SessionRecord } from './types'
 
 function pageFromHash(hash: string): AppPage {
-  if (hash === '#/compare') {
-    return 'compare'
-  }
   if (hash === '#/patterns') {
     return 'patterns'
   }
@@ -106,11 +103,6 @@ export default function App() {
       : null,
     [data, selection.startId, selection.targetId],
   )
-  const suggestions = useMemo(
-    () => buildSuggestedPairs(options, pairCountsIndex),
-    [options, pairCountsIndex],
-  )
-
   useEffect(() => {
     if (!data || selectionInitialized.current) {
       return
@@ -148,6 +140,9 @@ export default function App() {
     setSelection((previous) => ({
       ...previous,
       primarySessionId: sessionId,
+      comparisonSessionId: previous.comparisonSessionId === sessionId
+        ? null
+        : previous.comparisonSessionId,
       focusedArticleId: null,
       stepIndex: null,
     }))
@@ -156,21 +151,36 @@ export default function App() {
   function selectComparisonSession(sessionId: string) {
     setSelection((previous) => ({
       ...previous,
-      comparisonSessionId: sessionId,
+      comparisonSessionId: sessionId === previous.primarySessionId ? null : sessionId,
       focusedArticleId: null,
       stepIndex: null,
     }))
   }
 
   function sendSessionToCompare(sessionId: string) {
+    const record = data?.records.find((candidate) => candidate.id === sessionId)
+      ?? currentRecords.find((candidate) => candidate.id === sessionId)
+    const pairRecords = record && data
+      ? filterSessionsByPair(data.records, record.start, record.target)
+      : currentRecords
+    const suggested = suggestComparisonRecord(
+      filterSessionRecords(pairRecords, selection.filters),
+      sessionId,
+    )
     setSelection((previous) => ({
       ...previous,
+      startId: record?.start ?? previous.startId,
+      targetId: record?.target ?? previous.targetId,
       primarySessionId: sessionId,
-      comparisonSessionId: null,
+      comparisonSessionId: suggested?.id ?? null,
       focusedArticleId: null,
       stepIndex: null,
     }))
-    navigate('compare')
+    navigate('explore')
+  }
+
+  function closeComparison() {
+    setSelection((previous) => ({ ...previous, comparisonSessionId: null }))
   }
 
   function sendSessionToExplore(record: SessionRecord) {
@@ -192,10 +202,6 @@ export default function App() {
 
   function focusArticle(focusedArticleId: number | null) {
     setSelection((previous) => ({ ...previous, focusedArticleId }))
-  }
-
-  function changeStepIndex(stepIndex: number | null) {
-    setSelection((previous) => ({ ...previous, stepIndex }))
   }
 
   function navigate(nextPage: AppPage) {
@@ -228,6 +234,14 @@ export default function App() {
         </div>
         <nav className="page-nav" aria-label="Application pages">
           <a
+            href="#/overview"
+            className={page === 'overview' ? 'page-nav-link is-active' : 'page-nav-link'}
+            aria-current={page === 'overview' ? 'page' : undefined}
+            onClick={() => setPage('overview')}
+          >
+            Overview
+          </a>
+          <a
             href="#/explore"
             className={page === 'explore' ? 'page-nav-link is-active' : 'page-nav-link'}
             aria-current={page === 'explore' ? 'page' : undefined}
@@ -236,28 +250,12 @@ export default function App() {
             Explore
           </a>
           <a
-            href="#/compare"
-            className={page === 'compare' ? 'page-nav-link is-active' : 'page-nav-link'}
-            aria-current={page === 'compare' ? 'page' : undefined}
-            onClick={() => setPage('compare')}
-          >
-            Compare
-          </a>
-          <a
             href="#/patterns"
             className={page === 'patterns' ? 'page-nav-link is-active' : 'page-nav-link'}
             aria-current={page === 'patterns' ? 'page' : undefined}
             onClick={() => setPage('patterns')}
           >
             Patterns
-          </a>
-          <a
-            href="#/overview"
-            className={page === 'overview' ? 'page-nav-link is-active' : 'page-nav-link'}
-            aria-current={page === 'overview' ? 'page' : undefined}
-            onClick={() => setPage('overview')}
-          >
-            Overview
           </a>
         </nav>
       </header>
@@ -290,25 +288,10 @@ export default function App() {
               onChangeFilters={changeFilters}
               onFocusArticle={focusArticle}
               onSelectSession={selectSession}
+              onSelectComparison={selectComparisonSession}
               onSendSessionToCompare={sendSessionToCompare}
               onClearSelection={clearExploreSelection}
-            />
-          ) : page === 'compare' ? (
-            <ComparePage
-              options={options}
-              selection={selection}
-              pairCount={currentPairCount}
-              route={currentRoute}
-              records={currentRecords}
-              comparisonRecords={data.records}
-              suggestions={suggestions}
-              onChangePair={changePair}
-              onChangeFilters={changeFilters}
-              onNavigate={navigate}
-              onSelectSession={selectSession}
-              onSelectComparison={selectComparisonSession}
-              onFocusArticle={focusArticle}
-              onChangeStepIndex={changeStepIndex}
+              onCloseComparison={closeComparison}
             />
           ) : page === 'overview' ? (
             <OverviewPage

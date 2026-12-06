@@ -2,9 +2,11 @@ import { useMemo, useState } from 'react'
 import { ExploreFilterPanel } from '../components/ExploreFilterPanel'
 import type { FilterPanelNote } from '../components/ExploreFilterPanel'
 import { ExploreStepDiagram } from '../components/ExploreStepDiagram'
+import { ExploreSessionComparison } from '../components/ExploreSessionComparison'
 import { articleLabel } from '../lib/sessionRecords'
 import { PairSelector } from '../components/PairSelector'
 import { buildNavigationStepData, shortestRouteInfo } from '../lib/navigationGraph'
+import { buildLinkGraph } from '../lib/shortestPath'
 import { observedArticleOptions, formatPairKey } from '../lib/articlePairs'
 import {
   DEFAULT_EXPLORE_FILTERS,
@@ -37,8 +39,10 @@ interface ExplorePageProps {
   onChangeFilters: (filters: ExploreFilters) => void
   onFocusArticle: (articleId: number | null) => void
   onSelectSession: (sessionId: string) => void
+  onSelectComparison: (sessionId: string) => void
   onSendSessionToCompare: (sessionId: string) => void
   onClearSelection: () => void
+  onCloseComparison: () => void
 }
 
 export function ExplorePage({
@@ -58,18 +62,32 @@ export function ExplorePage({
   onChangeFilters,
   onFocusArticle,
   onSelectSession,
+  onSelectComparison,
   onSendSessionToCompare,
   onClearSelection,
+  onCloseComparison,
 }: ExplorePageProps) {
   const filters = selection.filters
   const [controlsOpen, setControlsOpen] = useState(true)
 
   const filtered = useMemo(() => filterSessionRecords(records, filters), [records, filters])
   const counts = useMemo(() => countSessionStatuses(filtered), [filtered])
+  const primaryRecord = useMemo(
+    () => filtered.find((record) => record.id === selection.primarySessionId) ?? null,
+    [filtered, selection.primarySessionId],
+  )
+  const comparisonRecord = useMemo(
+    () => filtered.find((record) => record.id === selection.comparisonSessionId) ?? null,
+    [filtered, selection.comparisonSessionId],
+  )
   const hasEnoughSessions = filtered.length >= minSupport
   const routeInfo = useMemo(
     () => shortestRouteInfo(route, pairCount),
     [route, pairCount],
+  )
+  const linkGraph = useMemo(
+    () => buildLinkGraph(articleIdentifiers, articleOutLinks),
+    [articleIdentifiers, articleOutLinks],
   )
 
   const startOptions = useMemo(
@@ -153,7 +171,7 @@ export function ExplorePage({
 
   const emptyState = filtered.length === 0 && !route ? describeEmptyState() : null
 
-  // The full shortest route lives on Compare; Explore keeps only its distance.
+  // The filter notes summarise the shortest distance; the full route is available from the graph toolbar.
   const notes: FilterPanelNote[] = []
   if (routeInfo.status === 'verified') {
     const distance = routeInfo.distance
@@ -280,11 +298,25 @@ export function ExplorePage({
                   articleOutLinks={articleOutLinks}
                   articleCategories={articleCategories}
                   articleTextWordCount={articleTextWordCount}
+                  linkGraph={linkGraph}
                   onFocusArticle={onFocusArticle}
                   onSelectSession={onSelectSession}
                   onSendSessionToCompare={onSendSessionToCompare}
                   onClearSelection={onClearSelection}
                 />
+                {primaryRecord && comparisonRecord ? (
+                  <ExploreSessionComparison
+                    options={options}
+                    records={filtered}
+                    primary={primaryRecord}
+                    comparison={comparisonRecord}
+                    focusedArticleId={selection.focusedArticleId}
+                    onSelectPrimary={onSelectSession}
+                    onSelectComparison={onSelectComparison}
+                    onFocusArticle={onFocusArticle}
+                    onClose={onCloseComparison}
+                  />
+                ) : null}
               </>
             )}
           </div>

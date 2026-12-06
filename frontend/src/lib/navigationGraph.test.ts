@@ -471,3 +471,21 @@ test('adding colour attributes leaves step layout and link structure unchanged',
   )
   assert.equal(withAttributes.paths.length, base.paths.length)
 })
+
+test('same article at different steps keeps occurrence-specific session membership', () => {
+  const records = [
+    makeRecord('finished:0', '0;1;2;3', '0;1;2;3', 'ffff', '0;1;2;3', '0000'),
+    makeRecord('finished:1', '0;2;1;3', '0;2;1;3', 'ffff', '0;2;1;3', '0000'),
+  ]
+  const data = buildNavigationStepData(records, {
+    minTransitionSessions: 1,
+    maxSteps: null,
+    requiredArticleIds: [0, 3],
+  })
+
+  const stepOne = data.nodes.find((node) => node.key === stepNodeKey(1, 1))
+  const stepTwo = data.nodes.find((node) => node.key === stepNodeKey(2, 1))
+  assert.deepEqual(stepOne?.sessionIds, ['finished:0'])
+  assert.deepEqual(stepTwo?.sessionIds, ['finished:1'])
+  assert.equal(stepOne?.articleId, stepTwo?.articleId)
+})
