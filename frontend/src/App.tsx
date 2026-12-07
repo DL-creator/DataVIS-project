@@ -296,13 +296,10 @@ export default function App() {
           ) : page === 'overview' ? (
             <OverviewPage
               options={options}
-              records={currentRecords}
-              startId={selection.startId}
-              targetId={selection.targetId}
-              filters={selection.filters}
-              onChangeFilters={changeFilters}
-              onFocusArticle={focusArticle}
-              onClearSelection={clearExploreSelection}
+              allRecords={data.records}
+              pairCounts={data.pairCounts}
+              quality={data.quality}
+              articleOutDegree={data.articleOutDegree}
             />
           ) : (
             <PatternsPage
