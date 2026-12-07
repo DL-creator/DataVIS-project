@@ -49,30 +49,65 @@ def _share(count: int, total: int) -> float:
     return round(count / total, 4) if total else 0.0
 
 
+def _progress_link_share(
+    article: str,
+    target: str,
+    matrix: DistanceMatrix,
+    adjacency: dict[str, tuple[str, ...]],
+) -> float | None:
+    """Share of an article's outgoing links that reduce remaining target distance.
+
+    Unreachable neighbours count in the denominator because they are available
+    links, but they never count as progress-making. The share is undefined when
+    the article's own remaining distance is unknown or it has no outgoing links.
+    """
+    if not article or not target:
+        return None
+    remaining = matrix.distance(article, target)
+    neighbours = adjacency.get(article)
+    if remaining is None or not neighbours:
+        return None
+    progress = 0
+    for neighbour in neighbours:
+        neighbour_distance = matrix.distance(neighbour, target)
+        if neighbour_distance is not None and neighbour_distance < remaining:
+            progress += 1
+    return round(progress / len(neighbours), 6)
+
+
 def _step_metrics(
     tokens: list[str],
     target: str,
     matrix: DistanceMatrix,
     article_ids: dict[str, int],
+    adjacency: dict[str, tuple[str, ...]],
 ) -> dict[str, Any]:
     history: list[str] = []
     raw_articles: list[str] = []
     raw_distances: list[int | None] = []
     action_kinds: list[str] = []
+    opportunity_shares: list[float | None] = []
 
     for token in tokens:
+        before = history[-1] if history else None
         if token == path_replay.BACK_CLICK:
             if len(history) > 1:
                 history.pop()
             kind = 'back'
+            opportunity = None
         else:
             kind = 'revisit' if token in history else 'forward'
+            opportunity = (
+                _progress_link_share(before, target, matrix, adjacency)
+                if before is not None else None
+            )
             history.append(token)
 
         current = history[-1] if history else None
         raw_articles.append(current or '')
         raw_distances.append(matrix.distance(current, target) if current else None)
         action_kinds.append(ACTION_CODES[kind])
+        opportunity_shares.append(opportunity)
 
     effective_path = tuple(history)
     path_revisits: list[str] = []
@@ -95,6 +130,7 @@ def _step_metrics(
         ),
         'rawStepDistances': raw_distances,
         'rawActionKinds': ''.join(action_kinds),
+        'stepOpportunityShares': opportunity_shares,
         'pathDistances': [
             matrix.distance(article, target) for article in effective_path
         ],
@@ -111,6 +147,7 @@ def _route_details(
     target: str,
     matrix: DistanceMatrix,
     article_ids: dict[str, int],
+    adjacency: dict[str, tuple[str, ...]],
 ) -> dict[str, Any]:
     tokens = path_replay.path_tokens(row)
     replay = path_replay.replay_tokens(tokens)
@@ -120,7 +157,7 @@ def _route_details(
     )
 
     return {
-        **_step_metrics(tokens, target, matrix, article_ids),
+        **_step_metrics(tokens, target, matrix, article_ids, adjacency),
         'rawLength': len(tokens),
         'effectiveLength': session.effective_length,
         'backClicks': replay.back_clicks,
@@ -374,6 +411,22 @@ def _article_out_links(
     ]
 
 
+def _article_in_degrees(
+    articles: list[str],
+    data_root: Path | None,
+) -> list[int | None]:
+    """Return distinct incoming link counts aligned with the article dictionary."""
+    adjacency = build_adjacency(data_root=data_root)
+    known = dataset_io.load_articles(data_root)
+    incoming: Counter[str] = Counter()
+    for targets in adjacency.values():
+        incoming.update(targets)
+    return [
+        incoming[article] if article in known else None
+        for article in articles
+    ]
+
+
 def _article_categories(
     articles: list[str],
     data_root: Path | None,
@@ -492,20 +545,105 @@ def build_app_data(
 
     articles = _article_dictionary(sessions, raw_rows)
     article_ids = {name: index for index, name in enumerate(articles)}
+    adjacency = build_adjacency(data_root=data_root)
+    article_out_degrees = _article_out_degrees(articles, data_root)
+    article_in_degrees = _article_in_degrees(articles, data_root)
+    article_out_links = _article_out_links(articles, data_root)
+    article_text_word_counts = _article_text_word_counts(articles, data_root)
+    # For hub-quality we need max out-degree among outgoing neighbours by article id.
+    out_degree_by_id = {i: d for i, d in enumerate(article_out_degrees) if d is not None}
+    max_neighbor_out_degree: list[int | None] = [None] * len(articles)
+    for i, links in enumerate(article_out_links):
+        if not links:
+            max_neighbor_out_degree[i] = None
+            continue
+        max_deg = None
+        for name in links:
+            j = article_ids.get(name)
+            if j is None:
+                continue
+            deg = out_degree_by_id.get(j)
+            if deg is None:
+                continue
+            max_deg = deg if max_deg is None else max(max_deg, deg)
+        max_neighbor_out_degree[i] = max_deg
 
     all_sessions: list[dict[str, Any]] = []
     records: list[dict[str, Any]] = []
     for session, distance, (status, row_index, row) in zip(sessions, distances, raw_rows):
         source_id = _stable_source_id(status, row_index)
-        route_details = _route_details(row, session, session.target or '', matrix, article_ids)
+        route_details = _route_details(
+            row, session, session.target or '', matrix, article_ids, adjacency
+        )
         target_id = article_ids[session.target] if session.target is not None else None
         pairable = bool(
             session.start_known and target_id is not None and session.target_known
         )
+        start_id = article_ids[session.start]
+        start_out_degree = article_out_degrees[start_id]
+        # First forward/revisit click (not back)
+        first_click_id = None
+        raw_ids = _parse_ids(route_details['rawStepArticles'])
+        kinds = route_details['rawActionKinds']
+        for i, code in enumerate(kinds):
+            aid = raw_ids[i] if i < len(raw_ids) else -1
+            if code in ('f', 'r') and aid >= 0:
+                first_click_id = aid
+                break
+        first_click_out_degree = article_out_degrees[first_click_id] if first_click_id is not None and 0 <= first_click_id < len(article_out_degrees) else None
+        if isinstance(start_out_degree, int) and isinstance(first_click_out_degree, int):
+            first_click_out_degree_change = first_click_out_degree - start_out_degree
+        else:
+            first_click_out_degree_change = None
+        # Hub quality: outdeg(first) / max outdeg among start outgoing neighbours
+        first_click_hub_quality = None
+        if first_click_id is not None and isinstance(first_click_out_degree, int):
+            denom = max_neighbor_out_degree[start_id]
+            if isinstance(denom, int) and denom > 0:
+                first_click_hub_quality = round(first_click_out_degree / denom, 6)
+
+        effective_ids = _parse_ids(route_details['effectivePath'])
+        visited_degrees = [article_out_degrees[i] for i in effective_ids if 0 <= i < len(article_out_degrees) and isinstance(article_out_degrees[i], int)]
+        mean_visited_out_degree = round(sum(visited_degrees) / len(visited_degrees), 6) if visited_degrees else None
+        max_visited_out_degree = max(visited_degrees) if visited_degrees else None
+        visited_words = [article_text_word_counts[i] for i in effective_ids if 0 <= i < len(article_text_word_counts) and isinstance(article_text_word_counts[i], int)]
+        mean_visited_word_count = round(sum(visited_words) / len(visited_words), 6) if visited_words else None
+
+        # Progress-making click shares based on shortest-path distance to target after each recorded action.
+        # We only consider forward/revisit clicks where both before/after distances are known.
+        progress_making = distance_preserving = distance_increasing = 0
+        denom_clicks = 0
+        first_click_progress = None
+        prev_dist = distance.initial_distance
+        for i, code in enumerate(kinds):
+            if code == 'b':
+                # back click moves along effective stack; distance after action is known from rawStepDistances
+                prev_dist = route_details['rawStepDistances'][i] if i < len(route_details['rawStepDistances']) else prev_dist
+                continue
+            after = route_details['rawStepDistances'][i] if i < len(route_details['rawStepDistances']) else None
+            if prev_dist is not None and after is not None:
+                delta = int(prev_dist) - int(after)
+                if first_click_progress is None:
+                    first_click_progress = delta
+                denom_clicks += 1
+                if after < prev_dist:
+                    progress_making += 1
+                elif after == prev_dist:
+                    distance_preserving += 1
+                else:
+                    distance_increasing += 1
+            elif first_click_progress is None and prev_dist is not None and after is None:
+                first_click_progress = None
+            prev_dist = after
+
+        progress_share = round(progress_making / denom_clicks, 6) if denom_clicks else None
+        preserve_share = round(distance_preserving / denom_clicks, 6) if denom_clicks else None
+        increase_share = round(distance_increasing / denom_clicks, 6) if denom_clicks else None
+
         records.append({
             'id': source_id,
             'status': session.status,
-            'start': article_ids[session.start],
+            'start': start_id,
             'target': target_id,
             'targetKnown': session.target_known,
             'pairable': pairable,
@@ -527,6 +665,18 @@ def build_app_data(
             'invalidTransitions': session.invalid_transitions,
             'trailingBackClick': session.ends_with_back_click,
             **route_details,
+            'startOutDegree': start_out_degree if isinstance(start_out_degree, int) else None,
+            'firstClickOutDegree': first_click_out_degree if isinstance(first_click_out_degree, int) else None,
+            'firstClickOutDegreeChange': first_click_out_degree_change,
+            'firstClickHubQuality': first_click_hub_quality,
+            'meanVisitedOutDegree': mean_visited_out_degree,
+            'maxVisitedOutDegree': max_visited_out_degree,
+            'meanVisitedWordCount': mean_visited_word_count,
+            'firstClickProgress': first_click_progress,
+            'progressMakingClickShare': progress_share,
+            'distancePreservingClickShare': preserve_share,
+            'distanceIncreasingClickShare': increase_share,
+            'meanProgressMakingLinkShare': None,
         })
 
         if not distance.valid_for_efficiency or session.target is None:
@@ -578,10 +728,7 @@ def build_app_data(
     shortest_routes = _shortest_routes(
         pair_summaries, articles, article_ids, matrix, data_root
     )
-    article_out_degrees = _article_out_degrees(articles, data_root)
-    article_out_links = _article_out_links(articles, data_root)
     article_categories = _article_categories(articles, data_root)
-    article_text_word_counts = _article_text_word_counts(articles, data_root)
 
     return {
         'schemaVersion': 4,
@@ -589,6 +736,7 @@ def build_app_data(
         'quality': _quality_counts(sessions, distances, len(all_sessions)),
         'articles': articles,
         'articleOutDegree': article_out_degrees,
+        'articleInDegree': article_in_degrees,
         'articleOutLinks': article_out_links,
         'articleCategories': article_categories,
         'articleTextWordCount': article_text_word_counts,
@@ -598,69 +746,26 @@ def build_app_data(
             'excessMax': max(excess_values, default=0),
         },
         'metricDefinitions': {
-            'initialDistance': (
-                'Directed shortest-path distance from the recorded start to the '
-                'recorded target. This is a lower bound, not a reconstructed route.'
-            ),
-            'excessSteps': (
-                'Replayed articles minus one, minus initial distance. Defined only '
-                'for finished sessions with a reachable target and a valid replay.'
-            ),
-            'currentDistance': (
-                'Directed shortest distance from the final effective article to the '
-                'explicit target. Defined only for unfinished sessions with a known '
-                'reachable target.'
-            ),
-            'progress': (
-                'Initial distance minus current distance. Defined only when both '
-                'distances are available.'
-            ),
-            'excessUndefinedReason': (
-                'Human-readable reason why excessSteps is unavailable for a record.'
-            ),
-            'rawPath': (
-                'Recorded actions as article IDs in order, with -1 for a back click. '
-                'Resolve IDs through the articles array.'
-            ),
-            'effectivePath': (
-                'Article IDs reconstructed by applying back clicks to the recorded actions.'
-            ),
-            'stepDistance': (
-                'Shortest directed distance from the current article to the recorded '
-                'target after each recorded action or effective-path step.'
-            ),
-            'actionKinds': (
-                'Aligned with raw actions: f = forward article click, r = article '
-                'already in the replay stack, b = back click.'
-            ),
-            'supportShare': (
-                'Fraction of pairable sessions for the selected task containing a '
-                'reported article, transition, or branch outcome. Observed share only.'
-            ),
-            'shortestRoute': (
-                'One BFS route on links.tsv with length verified against the distance '
-                'matrix. It is a reference, not necessarily observed or unique.'
-            ),
-            'articleOutDegree': (
-                'Distinct outgoing hyperlinks for each article in the original '
-                'WikiSpeedia link graph. Null means the article identifier is not '
-                'present in articles.tsv; zero is a valid article with no outgoing links.'
-            ),
-            'articleOutLinks': (
-                'Distinct directed hyperlink destinations from links.tsv, expressed '
-                'as their URL-encoded article identifiers. Null means the source is '
-                'not present in articles.tsv; an empty list means no outgoing links.'
-            ),
-            'articleCategories': (
-                'Hierarchical categories from categories.tsv. An empty list means the '
-                'dataset lists no category; null means the identifier is not in articles.tsv.'
-            ),
-            'articleTextWordCount': (
-                'Whitespace-delimited tokens in the corresponding bundled plaintext '
-                'article file, excluding the #copyright marker. This rough snapshot '
-                'text-volume measure includes headings and extraction artifacts; null '
-                'means no corresponding text file is available.'
-            ),
+            'initialDistance': 'Directed shortest-path distance from the recorded start to the recorded target. This is a lower bound, not a reconstructed route.',
+            'excessSteps': 'Effective route length minus one minus initial shortest-path distance. Defined only for finished sessions with a reachable target and a valid replay. Missing values are not zero.',
+            'currentDistance': 'Directed shortest distance from the final effective article to the explicit target. Defined only for unfinished sessions with a known reachable target.',
+            'progress': 'Initial distance minus current distance. Defined only when both distances are available.',
+            'excessUndefinedReason': 'Human-readable reason why excessSteps is unavailable for a record.',
+            'rawPath': 'Recorded actions as article IDs in order, with -1 for a back click. Resolve IDs through the articles array.',
+            'effectivePath': 'Article IDs reconstructed by applying back clicks to the recorded actions.',
+            'stepDistance': 'Shortest directed distance from the current article to the recorded target after each recorded action or effective-path step.',
+            'actionKinds': 'Aligned with raw actions: f = forward article click, r = article already in the replay stack, b = back click.',
+            'supportShare': 'Fraction of pairable sessions for the selected task containing a reported article, transition, or branch outcome. Observed share only.',
+            'shortestRoute': 'One BFS route on links.tsv with length verified against the distance matrix. It is a reference, not necessarily observed or unique.',
+            'articleOutDegree': 'Distinct outgoing hyperlinks for each article in the original WikiSpeedia link graph. Null means the article identifier is not present in articles.tsv; zero is a valid article with no outgoing links.',
+            'articleInDegree': 'Distinct incoming hyperlinks for each article in the original WikiSpeedia link graph. Null means the article identifier is not present in articles.tsv; zero is a valid article with no incoming links.',
+            'articleOutLinks': 'Distinct directed hyperlink destinations from links.tsv, expressed as their URL-encoded article identifiers. Null means the source is not present in articles.tsv; an empty list means no outgoing links.',
+            'articleCategories': 'Hierarchical categories from categories.tsv. An empty list means the dataset lists no category; null means the identifier is not in articles.tsv.',
+            'articleTextWordCount': 'Whitespace-delimited tokens in the corresponding bundled plaintext article file, excluding the #copyright marker. Rough snapshot text-volume proxy.',
+            'firstClickHubQuality': 'Operational definition: out-degree of first chosen article divided by maximum out-degree among start article outgoing neighbours. Missing when undefined. Not claimed to reproduce a published metric.',
+            'firstClickOutDegreeChange': 'Out-degree of first chosen article minus out-degree of start article (connectivity change).',
+            'progressMakingClickShare': 'Share of forward/revisit clicks that reduce remaining shortest-path distance to target; denominator includes only forward/revisit clicks with known before/after distances.',
+            'stepOpportunityShares': 'Aligned with raw actions. For each forward/revisit action, the share of outgoing hyperlinks at the article where the decision was made whose directed distance to the target is smaller than that article\'s remaining distance. Back clicks, the starting article, unreachable targets, and articles without outgoing links are null. Unreachable neighbours remain in the denominator but are never progress-making.',
         },
         'cells': cells,
         'sessions': all_sessions,

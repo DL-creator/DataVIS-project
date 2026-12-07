@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ComparePage } from './pages/ComparePage'
 import { ExplorePage } from './pages/ExplorePage'
-import { OverviewPage } from './pages/OverviewPage'
 import { PatternsPage } from './pages/PatternsPage'
 import {
   buildPairCountLookup,
@@ -16,23 +16,23 @@ import {
   findShortestRoute,
 } from './lib/exploreSessions'
 import { suggestComparisonRecord } from './lib/sessionComparison'
-import type { AppData, AppPage, ExploreFilters, OverviewFocusRequest, SelectionState, SessionRecord } from './types'
+import type {
+  AppData,
+  AppPage,
+  CompareSelectionTransfer,
+  ExploreFilters,
+  SelectionState,
+  SessionRecord,
+} from './types'
 
 function pageFromHash(hash: string): AppPage {
-  if (hash === '#/patterns') {
-    return 'patterns'
+  if (hash === '#/explore') {
+    return 'explore'
   }
-  if (hash === '#/overview') {
-    return 'overview'
+  if (hash === '#/compare') {
+    return 'compare'
   }
-  if (hash === '#/matrix') {
-    return 'matrix'
-  }
-  return 'explore'
-}
-
-function isMatrixHash(hash: string): boolean {
-  return hash === '#/matrix'
+  return 'patterns'
 }
 
 const EMPTY_SELECTION: SelectionState = {
@@ -52,7 +52,7 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [page, setPage] = useState<AppPage>(() => pageFromHash(window.location.hash))
   const [selection, setSelection] = useState<SelectionState>(EMPTY_SELECTION)
-  const [overviewFocusRequest] = useState<OverviewFocusRequest | null>(null)
+  const [compareTransfer, setCompareTransfer] = useState<CompareSelectionTransfer | null>(null)
   const selectionInitialized = useRef(false)
 
   useEffect(() => {
@@ -83,16 +83,7 @@ export default function App() {
 
   useEffect(() => {
     function handleHashChange() {
-      if (isMatrixHash(window.location.hash)) {
-        window.history.replaceState(null, '', '#/patterns')
-        setPage('patterns')
-        return
-      }
       setPage(pageFromHash(window.location.hash))
-    }
-    if (isMatrixHash(window.location.hash)) {
-      window.history.replaceState(null, '', '#/patterns')
-      setPage('patterns')
     }
     window.addEventListener('hashchange', handleHashChange)
     return () => window.removeEventListener('hashchange', handleHashChange)
@@ -215,6 +206,24 @@ export default function App() {
     navigate('explore')
   }
 
+  function transferSelectionToCompare(transfer: CompareSelectionTransfer) {
+    setCompareTransfer(transfer)
+    navigate('compare')
+  }
+
+  function openPairInExplore(startId: number, targetId: number) {
+    setSelection((previous) => ({
+      ...previous,
+      startId,
+      targetId,
+      primarySessionId: null,
+      comparisonSessionId: null,
+      focusedArticleId: null,
+      stepIndex: null,
+    }))
+    navigate('explore')
+  }
+
   function changeFilters(filters: ExploreFilters) {
     setSelection((previous) => ({ ...previous, filters }))
   }
@@ -253,12 +262,20 @@ export default function App() {
         </div>
         <nav className="page-nav" aria-label="Application pages">
           <a
-            href="#/overview"
-            className={page === 'overview' ? 'page-nav-link is-active' : 'page-nav-link'}
-            aria-current={page === 'overview' ? 'page' : undefined}
-            onClick={() => setPage('overview')}
+            href="#/patterns"
+            className={page === 'patterns' ? 'page-nav-link is-active' : 'page-nav-link'}
+            aria-current={page === 'patterns' ? 'page' : undefined}
+            onClick={() => setPage('patterns')}
           >
-            Overview
+            Patterns
+          </a>
+          <a
+            href="#/compare"
+            className={page === 'compare' ? 'page-nav-link is-active' : 'page-nav-link'}
+            aria-current={page === 'compare' ? 'page' : undefined}
+            onClick={() => setPage('compare')}
+          >
+            Compare
           </a>
           <a
             href="#/explore"
@@ -267,14 +284,6 @@ export default function App() {
             onClick={() => setPage('explore')}
           >
             Explore
-          </a>
-          <a
-            href="#/patterns"
-            className={page === 'patterns' ? 'page-nav-link is-active' : 'page-nav-link'}
-            aria-current={page === 'patterns' ? 'page' : undefined}
-            onClick={() => setPage('patterns')}
-          >
-            Patterns
           </a>
         </nav>
       </header>
@@ -312,22 +321,27 @@ export default function App() {
               onClearSelection={clearExploreSelection}
               onCloseComparison={closeComparison}
             />
-          ) : page === 'overview' ? (
-            <OverviewPage
+          ) : page === 'compare' ? (
+            <ComparePage
               options={options}
-              allRecords={data.records}
-              pairCounts={data.pairCounts}
-              quality={data.quality}
+              records={data.records}
               articleOutDegree={data.articleOutDegree}
-              focusRequest={overviewFocusRequest}
+              articleInDegree={data.articleInDegree}
+              articleTextWordCount={data.articleTextWordCount}
+              initialDistances={data?.axes?.initialDistances ?? []}
+              selectionTransfer={compareTransfer}
+              onOpenPairInExplore={openPairInExplore}
             />
           ) : (
             <PatternsPage
               options={options}
               records={data.records}
-              selection={selection}
+              articleOutDegree={data.articleOutDegree}
+              articleOutLinks={data.articleOutLinks}
+              articleTextWordCount={data.articleTextWordCount}
               onSendSessionToExplore={sendSessionToExplore}
               onSendSessionToCompare={sendSessionToCompare}
+              onTransferSelectionToCompare={transferSelectionToCompare}
             />
           )
         ) : null}

@@ -96,9 +96,22 @@ export interface SessionRecord {
   rawStepArticles: string
   rawStepDistances: Array<number | null>
   rawActionKinds: string
+  stepOpportunityShares?: Array<number | null>
   pathDistances: Array<number | null>
   effectiveRevisitFlags: string
   backClickPositions: number[]
+  startOutDegree?: number | null
+  firstClickOutDegree?: number | null
+  firstClickOutDegreeChange?: number | null
+  firstClickHubQuality?: number | null
+  meanVisitedOutDegree?: number | null
+  maxVisitedOutDegree?: number | null
+  meanVisitedWordCount?: number | null
+  firstClickProgress?: number | null
+  progressMakingClickShare?: number | null
+  distancePreservingClickShare?: number | null
+  distanceIncreasingClickShare?: number | null
+  meanProgressMakingLinkShare?: number | null
 }
 
 export interface ArticleSupport {
@@ -166,6 +179,7 @@ export interface AppData {
   quality: QualityCounts
   articles: string[]
   articleOutDegree: Array<number | null>
+  articleInDegree: Array<number | null>
   articleOutLinks: Array<string[] | null>
   articleCategories: Array<string[] | null>
   articleTextWordCount: Array<number | null>
@@ -234,12 +248,12 @@ export interface PairSuggestion {
   sameStartTarget: boolean
 }
 
-export type AppPage = 'explore' | 'patterns' | 'overview' | 'matrix'
+export type AppPage = 'patterns' | 'compare' | 'explore'
 
-export interface OverviewFocusRequest {
-  articleId?: number | null
-  transition?: { source: number; target: number } | null
-  nonce: number
+export interface CompareSelectionTransfer {
+  target: 'a' | 'b' | 'complement'
+  sessionIds: string[]
+  label: string
 }
 
 export interface ArticleOption {

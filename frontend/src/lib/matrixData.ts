@@ -1,7 +1,6 @@
 import type { SessionRecord } from '../types.js'
 import { formatArticleIdentifier } from './articlePairs.js'
-import { reconstructTransitions } from './overviewGraph.js'
-import { parseArticleIds } from './sessionRecords.js'
+import { parseArticleIds, reconstructTransitions } from './sessionRecords.js'
 
 export type MatrixMode = 'observed' | 'startTarget' | 'structural'
 export type MatrixMetric = 'sessions' | 'occurrences' | 'proportion'

@@ -18,6 +18,7 @@ interface PatternsDetailsPanelProps {
   onClearSelection: () => void
   onFilterToSelection: () => void
   onOpenInExplore: (record: SessionRecord) => void
+  onSendSelectionToCompare: (target: 'a' | 'b' | 'complement') => void
 }
 
 const LIST_LIMIT = 40
@@ -41,6 +42,7 @@ export function PatternsDetailsPanel({
   onClearSelection,
   onFilterToSelection,
   onOpenInExplore,
+  onSendSelectionToCompare,
 }: PatternsDetailsPanelProps) {
   const selectedRecords = useMemo(
     () => selectedIds
@@ -111,6 +113,32 @@ export function PatternsDetailsPanel({
             >
               {isFilteredToSelection ? 'Filtered to selection' : 'Filter to selection'}
             </button>
+          </div>
+          <div className="pattern-detail-compare-actions" aria-label="Transfer selection to Compare">
+            <span className="pattern-detail-compare-title">Transfer selected sessions to Compare</span>
+            <div>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => onSendSelectionToCompare('a')}
+              >
+                Use as Group A
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => onSendSelectionToCompare('b')}
+              >
+                Use as Group B
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => onSendSelectionToCompare('complement')}
+              >
+                Compare vs remaining
+              </button>
+            </div>
           </div>
 
           {single ? (

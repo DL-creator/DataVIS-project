@@ -123,6 +123,7 @@ def verify_export_consistency(data: dict[str, Any]) -> dict[str, bool]:
         == len(session['rawStepArticles'].split(PATH_SEPARATOR))
         == len(session['rawStepDistances'])
         == len(session['rawActionKinds'])
+        == len(session['stepOpportunityShares'])
         and len(session['effectivePath'].split(PATH_SEPARATOR))
         == len(session['pathDistances'])
         == len(session['effectiveRevisitFlags'])
@@ -142,6 +143,22 @@ def verify_export_consistency(data: dict[str, Any]) -> dict[str, bool]:
             degree is None or (isinstance(degree, int) and degree >= 0)
             for degree in data['articleOutDegree']
         )
+    )
+    checks['articleInDegreeIsAligned'] = (
+        len(data['articleInDegree']) == article_count
+        and all(
+            degree is None or (isinstance(degree, int) and degree >= 0)
+            for degree in data['articleInDegree']
+        )
+    )
+    checks['stepOpportunitySharesAreValid'] = all(
+        len(share_values) == len(session['rawActionKinds'])
+        and all(
+            value is None or (isinstance(value, (int, float)) and 0 <= value <= 1)
+            for value in share_values
+        )
+        for session in sessions
+        for share_values in [session['stepOpportunityShares']]
     )
     checks['articleMetadataIsAligned'] = all(
         len(data[field]) == article_count

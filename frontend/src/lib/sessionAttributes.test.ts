@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict'
+﻿import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   buildBinnedPair,
@@ -133,8 +133,11 @@ test('quantile domains clip heavy tails while full range keeps the maximum', () 
 
   assert.equal(clipped.clipped, true)
   assert.ok(clipped.max < 10_000)
+  assert.equal(clipped.clippedHigh, 10)
+  assert.equal(clipped.clippedLow, 0)
   assert.equal(full.clipped, false)
   assert.equal(full.max, 10_000)
+  assert.equal(full.clippedHigh, 0)
 })
 
 test('integer attributes use unit bins and clamp values to the axis', () => {
@@ -150,12 +153,21 @@ test('integer attributes use unit bins and clamp values to the axis', () => {
 
 test('binned pairs skip missing values and count valid sessions once', () => {
   const data = buildSessionAttributeData(records)
-  const xAxis = createAttributeAxis(data.columns.actions, { min: 0, max: 6, dataMin: 0, dataMax: 6, clipped: false, quantile: 0.98 }, 8)
-  const yAxis = createAttributeAxis(data.columns.backClicks, { min: 0, max: 3, dataMin: 0, dataMax: 3, clipped: false, quantile: 0.98 }, 8)
+  const domain = (min: number, max: number) => ({ min, max, dataMin: min, dataMax: max, clipped: false, quantile: 0.98, clippedLow: 0, clippedHigh: 0 })
+  const xAxis = createAttributeAxis(data.columns.actions, domain(0, 6), 8)
+  const yAxis = createAttributeAxis(data.columns.backClicks, domain(0, 3), 8)
   const pair = buildBinnedPair(data, 'actions', 'backClicks', xAxis, yAxis)
 
   assert.equal(pair.valid, 4)
+  assert.equal(pair.missingX, 0)
+  assert.equal(pair.missingY, 0)
+  assert.equal(pair.missingEither, 0)
   assert.equal(pair.counts.reduce((sum, value) => sum + value, 0), 4)
+
+  const missingPair = buildBinnedPair(data, 'actions', 'excessSteps', xAxis, createAttributeAxis(data.columns.excessSteps, domain(0, 2), 4))
+  assert.equal(missingPair.valid, 3)
+  assert.equal(missingPair.missingY, 1)
+  assert.equal(missingPair.missingEither, 1)
 })
 
 test('region selection returns every session inside the value rectangle', () => {
@@ -166,8 +178,9 @@ test('region selection returns every session inside the value rectangle', () => 
 
 test('splatter threshold keeps at least one observation per sparse bin', () => {
   const data = buildSessionAttributeData(records)
-  const xAxis = createAttributeAxis(data.columns.actions, { min: 0, max: 6, dataMin: 0, dataMax: 6, clipped: false, quantile: 0.98 }, 8)
-  const yAxis = createAttributeAxis(data.columns.backClicks, { min: 0, max: 3, dataMin: 0, dataMax: 3, clipped: false, quantile: 0.98 }, 8)
+  const domain = (min: number, max: number) => ({ min, max, dataMin: min, dataMax: max, clipped: false, quantile: 0.98, clippedLow: 0, clippedHigh: 0 })
+  const xAxis = createAttributeAxis(data.columns.actions, domain(0, 6), 8)
+  const yAxis = createAttributeAxis(data.columns.backClicks, domain(0, 3), 8)
   const pair = buildBinnedPair(data, 'actions', 'backClicks', xAxis, yAxis)
   const threshold = computeSplatterThreshold(pair)
   assert.ok(threshold >= 2)
@@ -179,3 +192,4 @@ test('attribute values are formatted with units and missing labels', () => {
   assert.equal(formatAttributeValue(SESSION_ATTRIBUTE_BY_KEY.duration, 125), '2m 5s')
   assert.equal(formatAttributeValue(SESSION_ATTRIBUTE_BY_KEY.duration, null), 'Not available')
 })
+

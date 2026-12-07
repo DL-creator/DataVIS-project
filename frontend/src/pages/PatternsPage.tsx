@@ -27,19 +27,22 @@ import type {
   SessionAttributeKey,
   SessionOutcomeFilter,
 } from '../lib/sessionAttributes'
-import type { ArticleOption, SessionRecord } from '../types'
+import type { ArticleOption, CompareSelectionTransfer, SessionRecord } from '../types'
 
 interface PatternsPageProps {
   options: ArticleOption[]
   records: SessionRecord[]
-  selection: unknown
+  articleOutDegree: Array<number | null>
+  articleOutLinks: Array<string[] | null>
+  articleTextWordCount: Array<number | null>
   onSendSessionToExplore: (record: SessionRecord) => void
   onSendSessionToCompare: (sessionId: string) => void
+  onTransferSelectionToCompare: (transfer: CompareSelectionTransfer) => void
 }
 
 const DEFAULT_BIN_COUNT = 24
 
-export function PatternsPage({ options, records, onSendSessionToExplore }: PatternsPageProps) {
+export function PatternsPage({ options, records, articleOutDegree, articleOutLinks, articleTextWordCount, onSendSessionToExplore, onTransferSelectionToCompare }: PatternsPageProps) {
   const [outcome, setOutcome] = useState<SessionOutcomeFilter>('all')
   const [attributes, setAttributes] = useState<SessionAttributeKey[]>(DEFAULT_PATTERN_ATTRIBUTES)
   const [focusedPair, setFocusedPair] = useState<{ x: SessionAttributeKey; y: SessionAttributeKey } | null>(null)
@@ -69,8 +72,9 @@ export function PatternsPage({ options, records, onSendSessionToExplore }: Patte
       : outcomeRecords),
     [filterToSelection, outcomeRecords, selectedIds],
   )
-  const data = useMemo(() => buildSessionAttributeData(scopedRecords), [scopedRecords])
-  const allData = useMemo(() => buildSessionAttributeData(records), [records])
+  const attrContext = useMemo(() => ({ articleOutDegree, articleOutLinks, articleTextWordCount }), [articleOutDegree, articleOutLinks, articleTextWordCount])
+  const data = useMemo(() => buildSessionAttributeData(scopedRecords, attrContext), [scopedRecords, attrContext])
+  const allData = useMemo(() => buildSessionAttributeData(records, attrContext), [records, attrContext])
 
   const recordsById = useMemo(
     () => new Map(records.map((record) => [record.id, record])),
@@ -226,6 +230,15 @@ export function PatternsPage({ options, records, onSendSessionToExplore }: Patte
       return { key, missing, shortLabel: definition.shortLabel }
     })
     .filter((entry) => entry.missing > 0)
+
+  function transferSelection(target: 'a' | 'b' | 'complement') {
+    const scope = filterToSelection ? 'filtered Patterns selection' : 'Patterns selection'
+    onTransferSelectionToCompare({
+      target,
+      sessionIds: selectedIdList,
+      label: `${scope} · ${outcomeLabel.toLowerCase()} · ${selectedIdList.length.toLocaleString()} sessions`,
+    })
+  }
 
   return (
     <div className="page-layout patterns-page">
@@ -499,6 +512,7 @@ export function PatternsPage({ options, records, onSendSessionToExplore }: Patte
             onClearSelection={clearSelection}
             onFilterToSelection={() => setFilterToSelection(true)}
             onOpenInExplore={onSendSessionToExplore}
+            onSendSelectionToCompare={transferSelection}
           />
         ) : null}
       </div>
