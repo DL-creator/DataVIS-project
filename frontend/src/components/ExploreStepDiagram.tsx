@@ -22,10 +22,9 @@ import {
   minimapPointToWorld,
   panTransform,
   readableInitialTransform,
-  shouldShowMinimap,
   viewportRectInMinimap,
 } from '../lib/navigationViewport'
-import { articleLabel } from '../lib/sessionRecords'
+import { articleLabel, parseArticleIds } from '../lib/sessionRecords'
 import {
   COMPLETION_RATE_DOMAIN,
   DEFAULT_NODE_COLOR_PALETTE,
@@ -51,6 +50,12 @@ import type {
   StepNodeStats,
 } from '../types'
 
+export interface SelectedOccurrence {
+  key: string
+  step: number
+  articleId: number
+}
+
 interface ExploreStepDiagramProps {
   data: NavigationStepData
   options: ArticleOption[]
@@ -70,6 +75,10 @@ interface ExploreStepDiagramProps {
   articleCategories: Array<string[] | null>
   articleTextWordCount: Array<number | null>
   linkGraph: LinkGraph
+  selectedOccurrences: SelectedOccurrence[]
+  onChangeSelectedOccurrences: (occurrences: SelectedOccurrence[]) => void
+  inspectedRouteSessionId: string | null
+  onInspectRoute: (sessionId: string | null) => void
   onFocusArticle: (articleId: number | null) => void
   onSelectSession: (sessionId: string) => void
   onSendSessionToCompare: (sessionId: string) => void
@@ -228,6 +237,10 @@ export function ExploreStepDiagram({
   articleCategories,
   articleTextWordCount,
   linkGraph,
+  selectedOccurrences,
+  onChangeSelectedOccurrences,
+  inspectedRouteSessionId,
+  onInspectRoute,
   onFocusArticle,
   onSelectSession,
   onSendSessionToCompare,
@@ -242,9 +255,6 @@ export function ExploreStepDiagram({
   const [size, setSize] = useState({ width: 960, height: 560 })
   const [transform, setTransform] = useState<ZoomTransform>(zoomIdentity)
   const [highlightedSessionId, setHighlightedSessionId] = useState<string | null>(primarySessionId)
-  const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(null)
-  const [selectedLinkKey, setSelectedLinkKey] = useState<string | null>(null)
-  const [isSessionListOpen, setIsSessionListOpen] = useState(false)
   const [hoveredNode, setHoveredNode] = useState<StepNodeStats | null>(null)
   const [hoveredLink, setHoveredLink] = useState<StepLinkStats | null>(null)
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
@@ -334,51 +344,66 @@ export function ExploreStepDiagram({
   }, [data.columns, data.links])
 
   const pairKey = `${startId ?? -1}:${targetId ?? -1}`
-  const minimapJustified = shouldShowMinimap(layout, size)
-  const minimapVisible = showMinimap && minimapJustified
   const minimap = useMemo(
     () => minimapGeometry(layout, MINIMAP_WIDTH, MINIMAP_HEIGHT),
     [layout],
   )
   const minimapViewport = useMemo(
     () => (
-      minimapVisible
+      showMinimap
         ? viewportRectInMinimap(transform, size, layout, minimap)
         : null
     ),
-    [minimapVisible, transform, size, layout, minimap],
+    [showMinimap, transform, size, layout, minimap],
   )
   const recordById = useMemo(
     () => new Map(records.map((record) => [record.id, record])),
     [records],
   )
 
+  const selectedNodeKey = selectedOccurrences.length > 0
+    ? selectedOccurrences[selectedOccurrences.length - 1].key
+    : null
+  const selectedNodeSet = useMemo(
+    () => new Set(selectedOccurrences.map((occurrence) => occurrence.key)),
+    [selectedOccurrences],
+  )
   const inspectedNode = useMemo(
     () => data.nodes.find((node) => node.key === selectedNodeKey) ?? null,
     [data.nodes, selectedNodeKey],
   )
-  const inspectedLink = useMemo(
-    () => data.links.find((link) => link.key === selectedLinkKey) ?? null,
-    [data.links, selectedLinkKey],
-  )
-  const inspectedSessionIds = useMemo(
-    () => inspectedNode?.sessionIds ?? inspectedLink?.sessionIds ?? [],
-    [inspectedNode, inspectedLink],
-  )
-  const inspectedSessionTitle = inspectedNode
-    ? `Sessions at ${articleLabel(options, inspectedNode.articleId)}, step ${inspectedNode.step}`
-    : inspectedLink
-      ? `Sessions on ${articleLabel(options, inspectedLink.fromArticleId)} → ${articleLabel(options, inspectedLink.toArticleId)}`
+  const inspectedSessionIds = useMemo(() => {
+    if (selectedOccurrences.length === 0) {
+      return []
+    }
+    const lists = selectedOccurrences
+      .map((occurrence) => data.nodes.find((node) => node.key === occurrence.key)?.sessionIds ?? [])
+    if (lists.length === 0) {
+      return []
+    }
+    let current = new Set(lists[0])
+    for (const ids of lists.slice(1)) {
+      const next = new Set(ids)
+      current = new Set([...current].filter((id) => next.has(id)))
+      if (current.size === 0) return []
+    }
+    return [...current].sort()
+  }, [selectedOccurrences, data.nodes])
+  const inspectedSessionTitle = selectedOccurrences.length > 1
+    ? `Sessions matching ${selectedOccurrences.length} selected occurrences`
+    : inspectedNode
+      ? `Sessions at ${articleLabel(options, inspectedNode.articleId)}, step ${inspectedNode.step}`
       : null
-  const drawerOpen = inspectedNode !== null || inspectedSessionIds.length > 0
+  const drawerOpen = selectedOccurrences.length > 0
   const inspectedSessionSet = useMemo(
     () => new Set(inspectedSessionIds),
     [inspectedSessionIds],
   )
 
+  const activeRouteSessionId = inspectedRouteSessionId ?? (selectedOccurrences.length === 0 ? highlightedSessionId : null)
   const highlightedPath = useMemo(
-    () => data.paths.find((path) => path.sessionId === highlightedSessionId) ?? null,
-    [data.paths, highlightedSessionId],
+    () => data.paths.find((path) => path.sessionId === activeRouteSessionId) ?? null,
+    [data.paths, activeRouteSessionId],
   )
   const highlightedNodes = useMemo(
     () => new Set(highlightedPath?.nodeKeys ?? []),
@@ -471,18 +496,16 @@ export function ExploreStepDiagram({
   }, [layout, size.width, size.height, pairKey])
 
   useEffect(() => {
-    setSelectedNodeKey((current) => (
-      current && data.nodes.some((node) => node.key === current) ? current : null
-    ))
-    setSelectedLinkKey((current) => (
-      current && data.links.some((link) => link.key === current) ? current : null
-    ))
-    setIsSessionListOpen(false)
+    const valid = new Set(data.nodes.map((node) => node.key))
+    const filtered = selectedOccurrences.filter((occurrence) => valid.has(occurrence.key))
+    if (filtered.length !== selectedOccurrences.length) {
+      onChangeSelectedOccurrences(filtered)
+    }
     setHoveredNode(null)
     setHoveredLink(null)
     setTooltip(null)
     setPanelHoveredDestinationId(null)
-  }, [data])
+  }, [data, selectedOccurrences, onChangeSelectedOccurrences])
 
   useEffect(() => {
     setHighlightedSessionId(primarySessionId)
@@ -567,8 +590,6 @@ export function ExploreStepDiagram({
   }
 
   function nodeIsActive(node: StepNodeStats): boolean {
-    // Temporary hover always takes visual precedence, but never clears the
-    // persistent occurrence selection held in state.
     if (hoveredLink) {
       return hoveredLink.fromKey === node.key || hoveredLink.toKey === node.key
     }
@@ -583,16 +604,17 @@ export function ExploreStepDiagram({
     ) {
       return true
     }
-    if (inspectedSessionSet.size > 0) {
-      if (inspectedNode && node.key === inspectedNode.key) {
-        return true
-      }
+    if (inspectedRouteSessionId && highlightedPath) {
+      return highlightedNodes.has(node.key) || selectedNodeSet.has(node.key)
+    }
+    if (selectedOccurrences.length > 0) {
+      if (selectedNodeSet.has(node.key)) return true
       return node.sessionIds.some((sessionId) => inspectedSessionSet.has(sessionId))
     }
     if (highlightedPath && highlightedNodes.has(node.key)) {
       return true
     }
-    if (focusedArticleId !== null && selectedNodeKey === null) {
+    if (focusedArticleId !== null) {
       return node.articleId === focusedArticleId
     }
     return true
@@ -605,26 +627,37 @@ export function ExploreStepDiagram({
     if (hoveredNode) {
       return link.fromKey === hoveredNode.key || link.toKey === hoveredNode.key
     }
-    if (inspectedSessionSet.size > 0) {
+    if (inspectedRouteSessionId && highlightedPath) {
+      return highlightedLinks.has(link.key)
+    }
+    if (selectedOccurrences.length > 0) {
       return link.sessionIds.some((sessionId) => inspectedSessionSet.has(sessionId))
     }
     if (highlightedPath && highlightedLinks.has(link.key)) {
       return true
     }
-    if (focusedArticleId !== null && selectedNodeKey === null) {
+    if (focusedArticleId !== null) {
       return link.fromArticleId === focusedArticleId || link.toArticleId === focusedArticleId
     }
     return true
   }
 
-  function selectOccurrence(step: number, articleId: number) {
+  function selectOccurrence(step: number, articleId: number, additive: boolean) {
     const key = stepNodeKey(step, articleId)
-    if (data.nodes.some((node) => node.key === key)) {
-      setSelectedNodeKey(key)
-      setSelectedLinkKey(null)
-      setIsSessionListOpen(false)
-      setPanelHoveredDestinationId(null)
+    if (!data.nodes.some((node) => node.key === key)) return
+    const exists = selectedOccurrences.some((occurrence) => occurrence.key === key)
+    let next: SelectedOccurrence[]
+    if (additive) {
+      next = exists
+        ? selectedOccurrences.filter((occurrence) => occurrence.key !== key)
+        : [...selectedOccurrences, { key, step, articleId }]
+    } else {
+      next = exists && selectedOccurrences.length === 1 ? [] : [{ key, step, articleId }]
     }
+    onChangeSelectedOccurrences(next)
+    setPanelHoveredDestinationId(null)
+    onInspectRoute(null)
+    onFocusArticle(next.length > 0 ? articleId : null)
   }
 
   function selectSession(sessionId: string) {
@@ -637,11 +670,10 @@ export function ExploreStepDiagram({
     setHoveredLink(null)
     setTooltip(null)
     setHighlightedSessionId(null)
-    setSelectedNodeKey(null)
-    setSelectedLinkKey(null)
-    setIsSessionListOpen(false)
     setShowShortestRouteFromHere(false)
     setPanelHoveredDestinationId(null)
+    onChangeSelectedOccurrences([])
+    onInspectRoute(null)
     onFocusArticle(null)
     onClearSelection()
   }
@@ -868,6 +900,7 @@ export function ExploreStepDiagram({
         </div>
       </div>
 
+      <div className="step-diagram-workspace">
       <div className="step-diagram-canvas" ref={containerRef}>
         {showGlobalRoute || (showShortestRouteFromHere && inspectedNode) ? (
           <div className="shortest-route-overlay">
@@ -920,8 +953,12 @@ export function ExploreStepDiagram({
             <marker id="step-arrow-back" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="strokeWidth" markerWidth="1.2" markerHeight="1.2" orient="auto">
               <path d="M 0 0 L 10 5 L 0 10 z" fill="#74406f" />
             </marker>
+            <clipPath id="step-graph-clip">
+              <rect x={0} y={HEADER_HEIGHT} width={size.width} height={Math.max(0, size.height - HEADER_HEIGHT)} />
+            </clipPath>
           </defs>
 
+          <g clipPath="url(#step-graph-clip)">
           <g transform={transform.toString()}>
             {layout.orderedColumns.map((column, index) => {
               const x = 32 + index * COLUMN_WIDTH
@@ -934,9 +971,6 @@ export function ExploreStepDiagram({
                     y1={HEADER_HEIGHT - 10}
                     y2={layout.height - 16}
                   />
-                  <text className="step-column-label" x={x} y={24}>
-                    Step {column.step}
-                  </text>
                 </g>
               )
             })}
@@ -987,9 +1021,6 @@ export function ExploreStepDiagram({
                     }}
                     onClick={(event) => {
                       event.stopPropagation()
-                      setSelectedLinkKey(link.key)
-                      setSelectedNodeKey(null)
-                      setIsSessionListOpen(false)
                       if (link.sessionIds[0]) {
                         selectSession(link.sessionIds[0])
                       }
@@ -1058,11 +1089,7 @@ export function ExploreStepDiagram({
                   className={classes}
                   onClick={(event) => {
                     event.stopPropagation()
-                    setSelectedNodeKey(node.key)
-                    setSelectedLinkKey(null)
-                    setIsSessionListOpen(false)
-                    setPanelHoveredDestinationId(null)
-                    onFocusArticle(node.articleId)
+                    selectOccurrence(node.step, node.articleId, event.shiftKey || event.ctrlKey || event.metaKey)
                   }}
                   onMouseMove={(event) => {
                     setHoveredNode(node)
@@ -1149,10 +1176,26 @@ export function ExploreStepDiagram({
               )
             })}
           </g>
+          </g>
+          <g className="step-header-layer" aria-hidden="true">
+            <rect x={0} y={0} width={size.width} height={HEADER_HEIGHT} fill="#fbfdff" />
+            {layout.orderedColumns.map((column, index) => {
+              const x = 32 + index * COLUMN_WIDTH
+              const sx = transform.applyX(x)
+              const sLeft = transform.applyX(x - 14)
+              if (sx < -60 || sx > size.width + 60) return null
+              return (
+                <g key={`header-${column.step}`}>
+                  <line className="step-column-line" x1={sLeft} x2={sLeft} y1={HEADER_HEIGHT - 10} y2={HEADER_HEIGHT} />
+                  <text className="step-column-label" x={sx} y={24}>Step {column.step}</text>
+                </g>
+              )
+            })}
+            <line x1={0} x2={size.width} y1={HEADER_HEIGHT - 0.5} y2={HEADER_HEIGHT - 0.5} stroke="#dde5ec" />
+          </g>
         </svg>
 
-        {minimapJustified ? (
-          <div className={`step-minimap-wrap${showMinimap ? '' : ' is-collapsed'}`}>
+        <div className={`step-minimap-wrap${showMinimap ? '' : ' is-collapsed'}`}>
             <button
               type="button"
               className="step-minimap-toggle"
@@ -1162,7 +1205,7 @@ export function ExploreStepDiagram({
             >
               Map {showMinimap ? '▾' : '▸'}
             </button>
-            {minimapVisible ? (
+            {showMinimap ? (
             <svg
               className="step-minimap"
               width={minimap.width}
@@ -1204,69 +1247,7 @@ export function ExploreStepDiagram({
               ) : null}
             </svg>
             ) : null}
-          </div>
-        ) : null}
-
-        {drawerOpen ? (
-          <aside className="graph-drawer" aria-label="Selection details">
-            <div className="graph-drawer-bar">
-              <span>Selection</span>
-              <button
-                type="button"
-                className="text-button"
-                onClick={clearSelection}
-                aria-label="Close details"
-              >
-                Close
-              </button>
-            </div>
-            {inspectedNode ? (
-              <ExploreNodeInspector
-                node={inspectedNode}
-                options={options}
-                records={records}
-                totalFilteredSessions={data.totalSessions}
-                articleIdentifiers={articleIdentifiers}
-                articleOutLinks={articleOutLinks}
-                articleCategories={articleCategories}
-                articleTextWordCount={articleTextWordCount}
-                targetId={targetId}
-                distances={distances}
-                identifierToId={linkGraph.idByIdentifier}
-                shortestRouteFromHere={shortestRouteFromHere}
-                showShortestRouteFromHere={showShortestRouteFromHere}
-                onToggleShortestRouteFromHere={() => {
-                  setShowShortestRouteFromHere((current) => {
-                    const next = !current
-                    if (next) {
-                      setShowGlobalRoute(false)
-                    }
-                    return next
-                  })
-                }}
-                hoveredDestinationIdentifier={hoveredDestinationIdentifier}
-                onHoverDestination={setPanelHoveredDestinationId}
-                onSelectDestination={(identifier) => {
-                  const destinationId = linkGraph.idByIdentifier.get(identifier)
-                  if (destinationId !== undefined) {
-                    selectOccurrence(inspectedNode.step + 1, destinationId)
-                  }
-                }}
-              />
-            ) : null}
-            <ExploreSessionInspector
-              title={inspectedSessionTitle}
-              sessionIds={inspectedSessionIds}
-              options={options}
-              recordsById={recordById}
-              highlightedSessionId={highlightedSessionId}
-              isOpen={isSessionListOpen}
-              onToggle={() => setIsSessionListOpen((open) => !open)}
-              onSelectSession={selectSession}
-              onSendSessionToCompare={onSendSessionToCompare}
-            />
-          </aside>
-        ) : null}
+        </div>
 
         {tooltip ? (
           <div className="graph-tooltip" style={{ left: tooltip.left, top: tooltip.top }}>
@@ -1277,6 +1258,121 @@ export function ExploreStepDiagram({
         ) : null}
       </div>
 
+      {drawerOpen ? (
+          <aside className="graph-drawer" aria-label="Selection details">
+            <div className="graph-drawer-bar">
+              <span>{selectedOccurrences.length > 1 ? `${selectedOccurrences.length} selected occurrences` : 'Selection'}</span>
+              <div className="graph-drawer-bar-actions">
+                <button type="button" className="text-button" onClick={clearSelection}>Clear all</button>
+              </div>
+            </div>
+
+            {selectedOccurrences.length > 0 ? (
+              <div className="selection-constraints" aria-label="Selected occurrence constraints">
+                <p className="selection-constraints-hint">Matching sessions must pass through all selected occurrences (intersection). Click a node to replace; Ctrl/Cmd-click to add or remove.</p>
+                <ul className="selection-constraint-list">
+                  {selectedOccurrences.map((occurrence) => (
+                    <li key={occurrence.key} className="selection-constraint-chip">
+                      <span>{articleLabel(options, occurrence.articleId)} <small>step {occurrence.step}</small></span>
+                      <button
+                        type="button"
+                        className="chip-remove"
+                        aria-label={`Remove ${articleLabel(options, occurrence.articleId)} step ${occurrence.step}`}
+                        onClick={() => onChangeSelectedOccurrences(selectedOccurrences.filter((item) => item.key !== occurrence.key))}
+                      >x</button>
+                    </li>
+                  ))}
+                </ul>
+                <p className="selection-constraints-summary">
+                  <strong>{inspectedSessionIds.length.toLocaleString()}</strong> matching session{inspectedSessionIds.length === 1 ? '' : 's'}
+                  {inspectedRouteSessionId ? <span> . Inspecting 1 route</span> : null}
+                </p>
+              </div>
+            ) : null}
+
+            {inspectedRouteSessionId && recordById.get(inspectedRouteSessionId) ? (
+              <div className="inspected-route-card">
+                <div className="inspected-route-header">
+                  <strong>Individual route</strong>
+                  <button type="button" className="text-button" onClick={() => onInspectRoute(null)}>Back to matching routes</button>
+                </div>
+                {(() => {
+                  const rec = recordById.get(inspectedRouteSessionId)!
+                  const arts = parseArticleIds(rec.rawStepArticles)
+                  return (
+                    <>
+                      <p className="inspected-route-seq">{arts.map((id) => articleLabel(options, id)).join(' -> ')}</p>
+                      <dl className="node-context-metrics">
+                        <div><dt>Outcome</dt><dd>{rec.status}</dd></div>
+                        <div><dt>Actions</dt><dd>{rec.rawLength}</dd></div>
+                        <div><dt>Back clicks</dt><dd>{rec.backClicks}</dd></div>
+                        <div><dt>Revisits</dt><dd>{rec.effectiveRevisits}</dd></div>
+                      </dl>
+                      <p className="node-context-help">Action types are preserved in the graph: forward (solid), revisit (amber dashed), back (purple dashed).</p>
+                    </>
+                  )
+                })()}
+              </div>
+            ) : (
+              <>
+                {inspectedNode && selectedOccurrences.length === 1 ? (
+                  <ExploreNodeInspector
+                    node={inspectedNode}
+                    options={options}
+                    records={records}
+                    totalFilteredSessions={data.totalSessions}
+                    articleIdentifiers={articleIdentifiers}
+                    articleOutLinks={articleOutLinks}
+                    articleCategories={articleCategories}
+                    articleTextWordCount={articleTextWordCount}
+                    targetId={targetId}
+                    distances={distances}
+                    identifierToId={linkGraph.idByIdentifier}
+                    shortestRouteFromHere={shortestRouteFromHere}
+                    showShortestRouteFromHere={showShortestRouteFromHere}
+                    onToggleShortestRouteFromHere={() => {
+                      setShowShortestRouteFromHere((current) => {
+                        const next = !current
+                        if (next) {
+                          setShowGlobalRoute(false)
+                        }
+                        return next
+                      })
+                    }}
+                    hoveredDestinationIdentifier={hoveredDestinationIdentifier}
+                    onHoverDestination={setPanelHoveredDestinationId}
+                    onSelectDestination={(identifier) => {
+                      const destinationId = linkGraph.idByIdentifier.get(identifier)
+                      if (destinationId !== undefined) {
+                        selectOccurrence(inspectedNode.step + 1, destinationId, true)
+                      }
+                    }}
+                  />
+                ) : null}
+                {selectedOccurrences.length > 1 ? (
+                  <p className="node-context-help">Multiple occurrences selected. Statistics below are computed over the matching-session subset only.</p>
+                ) : null}
+                <ExploreSessionInspector
+                  title={inspectedSessionTitle}
+                  sessionIds={inspectedSessionIds}
+                  options={options}
+                  recordsById={recordById}
+                  highlightedSessionId={inspectedRouteSessionId ?? highlightedSessionId}
+                  isOpen={true}
+                  onToggle={() => {}}
+                  onSelectSession={(sessionId) => { onInspectRoute(sessionId); selectSession(sessionId) }}
+                  onSendSessionToCompare={onSendSessionToCompare}
+                />
+                {inspectedSessionIds.length === 0 && selectedOccurrences.length > 0 ? (
+                  <p className="selection-empty">No sessions pass through all selected occurrences under the current filters.</p>
+                ) : null}
+              </>
+            )}
+          </aside>
+        ) : null}
+      </div>
+
+      
       <div className="graph-footer">
         <div className="graph-legend" aria-label="Diagram legend">
           <div className="legend-row">

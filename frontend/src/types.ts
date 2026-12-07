@@ -281,6 +281,8 @@ export interface SelectionState {
   comparisonSessionId: string | null
   focusedArticleId: number | null
   stepIndex: number | null
+  selectedOccurrences: Array<{ key: string; step: number; articleId: number }>
+  inspectedRouteSessionId: string | null
 }
 
 export interface ExploreFilters {

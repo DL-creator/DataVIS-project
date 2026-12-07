@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+﻿import { useEffect, useMemo, useRef, useState } from 'react'
 import { interpolateBlues, scaleSequential } from 'd3'
 import {
   binBounds,
@@ -8,6 +8,7 @@ import {
   densityFraction,
   densityValue,
   formatAttributeValue,
+  formatAxisValue,
   SESSION_ATTRIBUTE_BY_KEY,
 } from '../lib/sessionAttributes'
 import type {
@@ -26,6 +27,7 @@ interface PatternsScatterMatrixProps {
   focusedPair: { x: SessionAttributeKey; y: SessionAttributeKey } | null
   densityMode: 'count' | 'proportion'
   colorScale: 'linear' | 'log'
+  size: { width: number; height: number }
   onSelectPair: (x: SessionAttributeKey, y: SessionAttributeKey) => void
 }
 
@@ -58,10 +60,14 @@ type HoverState =
   }
   | null
 
-const MARGIN_LEFT = 82
-const MARGIN_TOP = 66
-const MARGIN_RIGHT = 12
-const MARGIN_BOTTOM = 14
+const MARGIN_LEFT = 106
+const MARGIN_TOP = 58
+const MARGIN_RIGHT = 10
+const MARGIN_BOTTOM = 28
+
+// Outer space the page must add to cell * count so cells stay square.
+export const MATRIX_OUTER_WIDTH = MARGIN_LEFT + MARGIN_RIGHT
+export const MATRIX_OUTER_HEIGHT = MARGIN_TOP + MARGIN_BOTTOM
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
@@ -75,26 +81,13 @@ export function PatternsScatterMatrix({
   focusedPair,
   densityMode,
   colorScale,
+  size,
   onSelectPair,
 }: PatternsScatterMatrixProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const [viewport, setViewport] = useState({ width: 880, height: 560 })
   const [hover, setHover] = useState<HoverState>(null)
 
   const color = useMemo(() => scaleSequential(interpolateBlues).domain([0, 1]), [])
-
-  useEffect(() => {
-    const element = containerRef.current
-    if (!element) {
-      return
-    }
-    const update = () => setViewport({ width: element.clientWidth, height: element.clientHeight })
-    update()
-    const observer = new ResizeObserver(update)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
 
   const histograms = useMemo(() => {
     const result = {} as Record<SessionAttributeKey, Histogram>
@@ -106,6 +99,7 @@ export function PatternsScatterMatrix({
 
   const pairs = useMemo(() => {
     const result = new Map<string, { pair: BinnedPair; selected: Float64Array }>()
+    let globalMax = 0
     for (let row = 0; row < attributes.length; row += 1) {
       for (let column = 0; column < row; column += 1) {
         const xKey = attributes[column]
@@ -119,23 +113,24 @@ export function PatternsScatterMatrix({
           axes[xKey],
           axes[yKey],
         )
+        globalMax = Math.max(globalMax, densityValue(pair.maxCount, pair.valid, densityMode))
         result.set(`${xKey}|${yKey}`, { pair, selected })
       }
     }
-    return result
-  }, [attributes, axes, data, selectedIndexes])
+    return { entries: result, globalMax }
+  }, [attributes, axes, data, densityMode, selectedIndexes])
 
   const geometry = useMemo<MatrixGeometry>(() => {
     const count = Math.max(1, attributes.length)
-    const availableWidth = Math.max(40, viewport.width - MARGIN_LEFT - MARGIN_RIGHT)
-    const availableHeight = Math.max(40, viewport.height - MARGIN_TOP - MARGIN_BOTTOM)
+    const availableWidth = Math.max(40, size.width - MARGIN_LEFT - MARGIN_RIGHT)
+    const availableHeight = Math.max(40, size.height - MARGIN_TOP - MARGIN_BOTTOM)
     const cell = Math.max(24, Math.min(availableWidth / count, availableHeight / count))
     return {
       cell,
-      startX: MARGIN_LEFT + Math.max(0, (availableWidth - cell * count) / 2),
-      startY: MARGIN_TOP + Math.max(0, (availableHeight - cell * count) / 2),
+      startX: MARGIN_LEFT,
+      startY: MARGIN_TOP,
     }
-  }, [attributes.length, viewport.height, viewport.width])
+  }, [attributes.length, size.height, size.width])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -143,36 +138,31 @@ export function PatternsScatterMatrix({
       return
     }
     const dpr = window.devicePixelRatio || 1
-    canvas.width = Math.max(1, Math.floor(viewport.width * dpr))
-    canvas.height = Math.max(1, Math.floor(viewport.height * dpr))
-    canvas.style.width = `${viewport.width}px`
-    canvas.style.height = `${viewport.height}px`
+    canvas.width = Math.max(1, Math.floor(size.width * dpr))
+    canvas.height = Math.max(1, Math.floor(size.height * dpr))
+    canvas.style.width = `${size.width}px`
+    canvas.style.height = `${size.height}px`
     const context = canvas.getContext('2d')
     if (!context) {
       return
     }
     context.setTransform(dpr, 0, 0, dpr, 0, 0)
-    context.clearRect(0, 0, viewport.width, viewport.height)
+    context.clearRect(0, 0, size.width, size.height)
     context.fillStyle = '#fbfcfd'
-    context.fillRect(0, 0, viewport.width, viewport.height)
+    context.fillRect(0, 0, size.width, size.height)
 
     if (attributes.length === 0) {
       return
     }
 
     const { cell, startX, startY } = geometry
-    const size = cell
+    const cellSize = cell
 
     for (let row = 0; row < attributes.length; row += 1) {
       for (let column = 0; column < attributes.length; column += 1) {
-        const x = startX + column * size
-        const y = startY + row * size
+        const x = startX + column * cellSize
+        const y = startY + row * cellSize
         if (column > row) {
-          context.fillStyle = '#f3f6f8'
-          context.fillRect(x, y, size, size)
-          context.strokeStyle = '#e2e8ed'
-          context.lineWidth = 1
-          context.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1)
           continue
         }
 
@@ -180,20 +170,20 @@ export function PatternsScatterMatrix({
           const key = attributes[row]
           const histogram = histograms[key]
           const maxCount = Math.max(1, histogram.maxCount)
-          const barWidth = size / Math.max(1, histogram.counts.length)
+          const barWidth = cellSize / Math.max(1, histogram.counts.length)
           context.fillStyle = '#f8fafb'
-          context.fillRect(x, y, size, size)
+          context.fillRect(x, y, cellSize, cellSize)
           for (let index = 0; index < histogram.counts.length; index += 1) {
             const count = histogram.counts[index]
             if (count <= 0) {
               continue
             }
             const fraction = count / maxCount
-            const height = Math.max(1, fraction * (size - 8))
+            const height = Math.max(1, fraction * (cellSize - 8))
             context.fillStyle = color(Math.max(0.16, Math.sqrt(fraction)))
             context.fillRect(
               x + index * barWidth + 0.5,
-              y + size - height - 3,
+              y + cellSize - height - 3,
               Math.max(1, barWidth - 1),
               height,
             )
@@ -205,11 +195,11 @@ export function PatternsScatterMatrix({
               continue
             }
             const fraction = count / Math.max(1, histogram.maxCount)
-            const height = Math.max(2, fraction * (size - 8))
+            const height = Math.max(2, fraction * (cellSize - 8))
             context.fillStyle = 'rgba(199, 81, 42, 0.85)'
             context.fillRect(
               x + index * barWidth + 0.5,
-              y + size - height - 3,
+              y + cellSize - height - 3,
               Math.max(1, barWidth - 1),
               height,
             )
@@ -217,26 +207,26 @@ export function PatternsScatterMatrix({
           context.strokeStyle = '#c8d3dc'
           context.lineWidth = 1
           context.beginPath()
-          context.moveTo(x, y + size - 3.5)
-          context.lineTo(x + size, y + size - 3.5)
+          context.moveTo(x, y + cellSize - 3.5)
+          context.lineTo(x + cellSize, y + cellSize - 3.5)
           context.stroke()
           context.strokeStyle = '#d7e0e7'
-          context.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1)
+          context.strokeRect(x + 0.5, y + 0.5, cellSize - 1, cellSize - 1)
           continue
         }
 
         const xKey = attributes[column]
         const yKey = attributes[row]
-        const entry = pairs.get(`${xKey}|${yKey}`)
+        const entry = pairs.entries.get(`${xKey}|${yKey}`)
         if (!entry) {
           continue
         }
         const { pair, selected } = entry
-        const maxValue = densityValue(pair.maxCount, pair.valid, densityMode)
-        const binWidth = size / pair.xAxis.binCount
-        const binHeight = size / pair.yAxis.binCount
-        context.fillStyle = '#f8fafb'
-        context.fillRect(x, y, size, size)
+        const maxValue = pairs.globalMax
+        const binWidth = cellSize / pair.xAxis.binCount
+        const binHeight = cellSize / pair.yAxis.binCount
+        context.fillStyle = '#f7f9fb'
+        context.fillRect(x, y, cellSize, cellSize)
 
         for (let yBin = 0; yBin < pair.yAxis.binCount; yBin += 1) {
           for (let xBin = 0; xBin < pair.xAxis.binCount; xBin += 1) {
@@ -285,7 +275,7 @@ export function PatternsScatterMatrix({
         const isFocused = focusedPair?.x === xKey && focusedPair?.y === yKey
         context.strokeStyle = isFocused ? '#1f5d87' : '#d7e0e7'
         context.lineWidth = isFocused ? 2.5 : 1
-        context.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1)
+        context.strokeRect(x + 0.5, y + 0.5, cellSize - 1, cellSize - 1)
       }
     }
 
@@ -295,9 +285,9 @@ export function PatternsScatterMatrix({
     for (let column = 0; column < attributes.length; column += 1) {
       const key = attributes[column]
       const label = SESSION_ATTRIBUTE_BY_KEY[key].shortLabel
-      const centerX = startX + column * size + size / 2
+      const centerX = startX + column * cellSize + cellSize / 2
       const topY = startY - 12
-      if (size >= 78) {
+      if (cellSize >= 78) {
         context.font = '600 11px sans-serif'
         context.fillText(label, centerX, topY)
       } else {
@@ -317,17 +307,44 @@ export function PatternsScatterMatrix({
       context.fillText(
         SESSION_ATTRIBUTE_BY_KEY[key].shortLabel,
         startX - 8,
-        startY + row * size + size / 2,
+        startY + row * cellSize + cellSize / 2,
       )
     }
 
-    context.textAlign = 'left'
-    context.textBaseline = 'top'
-    context.font = '10px sans-serif'
-    context.fillStyle = '#7b8995'
-    context.fillText('lower triangle: binned density · diagonal: distribution · empty upper triangle', 10, 10)
-    context.fillText('Click a lower-triangle cell to enlarge that relationship.', 10, 24)
-  }, [attributes, color, colorScale, densityMode, focusedPair, geometry, histograms, pairs, viewport.height, viewport.width])
+    // Outer axes (min/max) to reduce clutter inside the matrix.
+    context.fillStyle = '#6b7b89'
+    context.font = '9px sans-serif'
+    for (let index = 0; index < attributes.length; index += 1) {
+      const key = attributes[index]
+      const axis = axes[key]
+      const definition = SESSION_ATTRIBUTE_BY_KEY[key]
+      const x = startX + index * cellSize
+      const y = startY + index * cellSize
+
+      // X axis (bottom row)
+      const bottomY = startY + attributes.length * cellSize
+      context.textAlign = 'left'
+      context.textBaseline = 'top'
+      context.fillText(formatAxisValue(definition, axis.min), x + 2, bottomY + 4)
+      context.textAlign = 'right'
+      context.fillText(formatAxisValue(definition, axis.max), x + cellSize - 2, bottomY + 4)
+
+      // Y axis (leftmost column)
+      if (index > 0) {
+        context.textAlign = 'right'
+        context.textBaseline = 'bottom'
+        context.fillText(formatAxisValue(definition, axis.min), startX - 6, y + cellSize - 2)
+        context.textBaseline = 'top'
+        context.fillText(formatAxisValue(definition, axis.max), startX - 6, y + 2)
+      }
+    }
+
+    context.save()
+    context.strokeStyle = '#c8d3dc'
+    context.lineWidth = 1
+    context.strokeRect(startX + 0.5, startY + 0.5, cellSize * attributes.length - 1, cellSize * attributes.length - 1)
+    context.restore()
+  }, [attributes, axes, color, colorScale, densityMode, focusedPair, geometry, histograms, pairs, size.height, size.width])
 
   function resolvePointer(event: React.MouseEvent<HTMLCanvasElement>) {
     const canvas = canvasRef.current
@@ -381,7 +398,7 @@ export function PatternsScatterMatrix({
     }
     const xKey = attributes[column]
     const yKey = attributes[row]
-    const entry = pairs.get(`${xKey}|${yKey}`)
+    const entry = pairs.entries.get(`${xKey}|${yKey}`)
     if (!entry) {
       setHover(null)
       return
@@ -417,12 +434,12 @@ export function PatternsScatterMatrix({
   if (hover?.kind === 'pair') {
     const definitionX = SESSION_ATTRIBUTE_BY_KEY[hover.xKey]
     const definitionY = SESSION_ATTRIBUTE_BY_KEY[hover.yKey]
-    const entry = pairs.get(`${hover.xKey}|${hover.yKey}`)
+    const entry = pairs.entries.get(`${hover.xKey}|${hover.yKey}`)
     if (entry) {
       const xRange = binBounds(entry.pair.xAxis, hover.xBin)
       const yRange = binBounds(entry.pair.yAxis, hover.yBin)
       tooltip = {
-        title: `${definitionY.shortLabel} × ${definitionX.shortLabel}`,
+        title: `${definitionY.shortLabel} Ã— ${definitionX.shortLabel}`,
         lines: [
           `${definitionX.shortLabel}: ${formatAttributeValue(definitionX, xRange.lower)} – ${formatAttributeValue(definitionX, xRange.upper)}`,
           `${definitionY.shortLabel}: ${formatAttributeValue(definitionY, yRange.lower)} – ${formatAttributeValue(definitionY, yRange.upper)}`,
@@ -443,7 +460,7 @@ export function PatternsScatterMatrix({
   }
 
   return (
-    <div className="patterns-canvas-wrap" ref={containerRef}>
+    <div className="patterns-canvas-wrap" style={{ width: size.width, height: size.height }}>
       <canvas
         ref={canvasRef}
         className="patterns-matrix-canvas"

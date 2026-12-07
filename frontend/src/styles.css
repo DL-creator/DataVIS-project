@@ -2409,7 +2409,7 @@ summary:focus-visible {
 }
 
 .graph-panel {
-  min-height: 620px;
+  min-height: 0;
 }
 
 .graph-heading {
@@ -3943,17 +3943,15 @@ summary:focus-visible {
 /* ---- Details drawer (overlay: the canvas never resizes on selection) --- */
 
 .graph-drawer {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  bottom: 8px;
-  z-index: 4;
-  width: min(380px, 46%);
+  position: static;
+  width: auto;
+  min-height: 0;
+  max-height: none;
   overflow-y: auto;
-  border: 1px solid #c5d0d9;
+  border: 1px solid #dde5ec;
   border-radius: 8px;
-  background: #ffffff;
-  box-shadow: 0 6px 20px rgba(30, 42, 54, 0.16);
+  background: #fbfdff;
+  box-shadow: none;
 }
 
 .graph-drawer-bar {
@@ -3969,8 +3967,6 @@ summary:focus-visible {
   color: #566878;
   font-size: 0.72rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .graph-drawer .node-context-panel {
@@ -3994,13 +3990,17 @@ summary:focus-visible {
 
 @media (max-width: 980px) {
   .explore-graph-dashboard .step-diagram-canvas {
-    height: 70vh;
+    min-height: 320px;
+    height: auto;
   }
-
+  .step-diagram-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: visible;
+  }
   .graph-drawer {
-    width: min(380px, 92%);
+    width: auto;
+    max-height: 40vh;
   }
-
   .tb-group {
     margin-left: 0;
   }
@@ -4695,20 +4695,19 @@ summary:focus-visible {
 @media (max-width: 800px) { .matrix-canvas-wrap { min-height: 320px; height: 58vh; } .matrix-stats { grid-template-columns: repeat(2, minmax(0,1fr)); } }
 
 /* Patterns focused exploration */
-.patterns-page { gap: 10px; }
+.patterns-page { gap: 10px; height: 100%; min-height: 0; grid-template-rows: auto auto auto minmax(0, 1fr); overflow: hidden; }
 
-.patterns-toolbar { padding: 14px 16px; }
-.patterns-toolbar-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px 20px; }
-.patterns-title { max-width: 640px; }
-.patterns-title h2 { margin-top: 2px; }
-.patterns-title .footnote { margin-top: 6px; }
-.patterns-toolbar-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.patterns-summary-strip { align-items: center; }
+.patterns-summary-strip .text-button { margin-left: 4px; }
+
+.patterns-controls { display: grid; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid #d5dde4; }
+.patterns-controls-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 14px; }
+.patterns-controls-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .patterns-select { display: grid; gap: 4px; min-width: 0; }
 .patterns-select > span { color: #536575; font-size: 0.72rem; font-weight: 700; }
 .patterns-select select,
 .patterns-select input { min-width: 120px; padding: 6px 8px; border: 1px solid #c5d0d9; border-radius: 6px; background: #ffffff; color: #1e2a36; font: inherit; font-size: 0.8rem; }
 .patterns-select input[type="number"] { min-width: 84px; }
-.patterns-chip-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 12px; }
 .pattern-active-chip.is-selection { border-color: #d9ad9b; background: #fbeee9; color: #8a3c1d; }
 
 .patterns-attributes { padding: 12px 14px; }
@@ -4724,24 +4723,30 @@ summary:focus-visible {
 .pattern-toggle { display: flex; align-items: center; gap: 7px; max-width: 340px; color: #425564; font-size: 0.78rem; }
 .pattern-toggle input { margin: 0; }
 
-.patterns-main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 10px; min-height: 0; }
-.patterns-main.has-focus { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+.patterns-main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 10px; min-height: 0; height: 100%; }
+.patterns-main.has-focus { grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); }
 .patterns-main.is-maximized { grid-template-columns: minmax(0, 1fr); }
 .patterns-main.is-maximized .patterns-matrix-panel { display: none; }
 
 .patterns-matrix-panel,
-.patterns-focus-panel { display: flex; flex-direction: column; min-width: 0; min-height: 540px; overflow: hidden; }
+.patterns-focus-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 .patterns-matrix-panel .panel-heading,
-.patterns-focus-panel .panel-heading { margin-bottom: 8px; }
+.patterns-focus-panel .panel-heading { margin-bottom: 8px; flex: 0 0 auto; }
 .patterns-matrix-panel h2,
 .patterns-focus-panel h2 { font-size: 1.05rem; }
 
-.patterns-canvas-wrap { position: relative; flex: 1 1 auto; min-height: 460px; border: 1px solid #dde5ec; border-radius: 6px; background: #fbfcfd; overflow: hidden; }
-.patterns-matrix-canvas { display: block; width: 100%; height: 100%; cursor: pointer; }
-.patterns-matrix-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; margin-top: 8px; color: #536575; font-size: 0.72rem; font-weight: 600; }
-.patterns-matrix-gradient { display: inline-block; width: 120px; height: 10px; border: 1px solid #c5d0d9; border-radius: 99px; background: linear-gradient(to right, #f7fbff, #c6dbef, #6baed6, #2171b5, #08306b); }
+.patterns-matrix-area { flex: 1 1 auto; min-height: 320px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.patterns-canvas-wrap { position: relative; flex: 0 0 auto; max-width: 100%; max-height: 100%; border: 1px solid #dde5ec; border-radius: 6px; background: #fbfcfd; overflow: hidden; }
+.patterns-matrix-canvas { display: block; cursor: pointer; }
+.patterns-matrix-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; color: #536575; font-size: 0.72rem; font-weight: 600; flex: 0 0 auto; }
+.patterns-matrix-gradient { display: inline-block; width: 140px; height: 10px; border: 1px solid #c5d0d9; border-radius: 99px; background: linear-gradient(to right, #f7fbff, #c6dbef, #6baed6, #2171b5, #08306b); }
 .patterns-matrix-legend-note { color: #7b8995; font-weight: 500; }
-.patterns-matrix-note { margin-top: 8px; }
+.patterns-legend-swatch.is-empty { display: inline-flex; align-items: center; gap: 4px; color: #6b7b89; font-weight: 500; }
+.patterns-legend-swatch.is-empty::before { content: ''; width: 12px; height: 12px; border: 1px solid #c8d3dc; border-radius: 2px; background: #f7f9fb; display: inline-block; }
+.patterns-toolbar-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; color: #536575; font-size: 0.78rem; }
+.pattern-scope strong { color: #1e2a36; }
+.pattern-missing-note { color: #8a4b2f; font-size: 0.72rem; }
+.patterns-matrix-note { margin-top: 8px; flex: 0 0 auto; }
 
 .pattern-focus { display: flex; flex: 1 1 auto; flex-direction: column; gap: 6px; min-height: 0; }
 .pattern-focus-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
@@ -4801,4 +4806,148 @@ summary:focus-visible {
   .patterns-focus-panel { min-height: 420px; }
   .patterns-canvas-wrap { min-height: 340px; }
   .pattern-focus-canvas-wrap { min-height: 300px; }
+}
+
+/* ==========================================================================
+   Patterns: compact layout (same principles as Explore)
+   - the matrix gets the remaining viewport height
+   - one flat control band; Attributes / Settings open as overlays, not as rows
+   - one legend line instead of legend + paragraph
+   ========================================================================== */
+
+/* The old grid sent .patterns-main to an auto-height row whenever the attribute and
+   settings panels were closed, so the matrix never received the free height. */
+.patterns-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.patterns-page > .patterns-main {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
+
+/* ---- Control band ------------------------------------------------------- */
+
+.patterns-controls {
+  position: relative;
+  display: block;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #d5dde4;
+}
+
+.patterns-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px 18px;
+}
+
+.patterns-controls-row .patterns-toolbar-meta {
+  flex: 1 1 auto;
+  margin: 0;
+  padding-bottom: 4px;
+}
+
+.patterns-controls-actions {
+  gap: 6px;
+  margin-left: auto;
+}
+
+.patterns-controls .filter-field-title,
+.patterns-select > span {
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.patterns-select select,
+.patterns-select input {
+  height: 26px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 0.78rem;
+}
+
+.patterns-controls .secondary-button {
+  height: 26px;
+  padding: 2px 10px;
+  border-radius: 4px;
+  font-size: 0.74rem;
+}
+
+/* ---- Attributes / Settings as overlays (the matrix never resizes) ------- */
+
+.patterns-controls .patterns-attributes,
+.patterns-controls .patterns-advanced {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 12;
+  width: min(760px, 100%);
+  max-height: 70vh;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(21, 43, 61, 0.18);
+}
+
+.patterns-controls .eyebrow {
+  display: none;
+}
+
+.patterns-controls .panel-heading {
+  margin-bottom: 8px;
+}
+
+.patterns-controls .panel h2 {
+  font-size: 0.95rem;
+}
+
+/* ---- Flat matrix and focus areas ---------------------------------------- */
+
+.patterns-matrix-panel,
+.patterns-focus-panel {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.patterns-main.has-focus .patterns-focus-panel {
+  padding-left: 12px;
+  border-left: 1px solid #d5dde4;
+}
+
+.patterns-focus-panel .panel-heading {
+  margin-bottom: 6px;
+}
+
+.patterns-focus-panel h2 {
+  font-size: 0.95rem;
+}
+
+.patterns-matrix-area {
+  align-items: flex-start;
+  min-height: 280px;
+}
+
+.pattern-focus-canvas-wrap {
+  min-height: 260px;
+}
+
+.patterns-matrix-legend {
+  gap: 4px 10px;
+  margin-top: 6px;
+  font-size: 0.7rem;
+}
+
+.patterns-matrix-gradient {
+  width: 110px;
 }

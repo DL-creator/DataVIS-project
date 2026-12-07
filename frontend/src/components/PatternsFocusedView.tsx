@@ -274,16 +274,18 @@ export function PatternsFocusedView({
       context.fillText(formatAxisValue(yDefinition, tick), left - 7, y)
     }
 
+    const xLabel = `${xDefinition.label} (${xDefinition.unit})`
+    const yLabel = `${yDefinition.label} (${yDefinition.unit})`
     context.fillStyle = '#425564'
     context.font = '600 12px sans-serif'
     context.textAlign = 'center'
     context.textBaseline = 'top'
-    context.fillText(xDefinition.label, left + width / 2, bottom + 26)
+    context.fillText(xLabel, left + width / 2, bottom + 26)
     context.save()
     context.translate(14, top + height / 2)
     context.rotate(-Math.PI / 2)
     context.textBaseline = 'middle'
-    context.fillText(yDefinition.label, 0, 0)
+    context.fillText(yLabel, 0, 0)
     context.restore()
 
     if (display === 'standard') {
@@ -628,7 +630,7 @@ export function PatternsFocusedView({
 
   const validCount = viewPair?.valid ?? xColumn.values.length
   const missingNote = viewPair
-    ? `${viewPair.missingX.toLocaleString()} missing ${xDefinition.shortLabel} · ${viewPair.missingY.toLocaleString()} missing ${yDefinition.shortLabel}`
+    ? `${viewPair.missingEither.toLocaleString()} excluded (missing ${xDefinition.shortLabel}: ${viewPair.missingX.toLocaleString()}, missing ${yDefinition.shortLabel}: ${viewPair.missingY.toLocaleString()})`
     : ''
 
   const standardValidCount = useMemo(() => {
@@ -702,24 +704,26 @@ export function PatternsFocusedView({
       <div className="pattern-focus-footer">
         {display === 'standard' ? (
           <span className="pattern-focus-note">
-            {standardValidCount.toLocaleString()} sessions plotted
+            {standardValidCount.toLocaleString()} plotted of {data.records.length.toLocaleString()} in scope
             {standardMissingCount > 0
-              ? ` · ${standardMissingCount.toLocaleString()} missing one or both attributes`
-              : ''}
-            . Overplotting indicates dense regions; zoom in to separate individual points.
+              ? `; ${standardMissingCount.toLocaleString()} excluded for missing ${xDefinition.shortLabel}/${yDefinition.shortLabel}.`
+              : '.'}
+            {' '}Points can overplot; zoom to inspect dense areas.
           </span>
         ) : (
           <>
             <span className="pattern-focus-legend" aria-label="Density color legend">
-              <span>0</span>
+              <span className="patterns-legend-swatch is-empty">empty</span>
+              <span>1</span>
               <i style={{ background: legendGradient }} />
-              <span>{densityMode === 'proportion' ? `${(maxDensity * 100).toFixed(1)}%` : Math.round(maxDensity).toLocaleString()}</span>
-              <strong>{densityMode === 'proportion' ? 'share of sessions' : 'sessions per bin'}</strong>
+              <span>{densityMode === 'proportion' ? `${(maxDensity * 100).toFixed(2)}%` : Math.round(maxDensity).toLocaleString()}</span>
+              <strong>{densityMode === 'proportion' ? 'share of plotted sessions' : 'sessions per bin'} ({colorScale} color)</strong>
             </span>
             <span className="pattern-focus-note">
               {display === 'splatter'
-                ? `Dense bins (≥ ${threshold.toLocaleString()} sessions) are aggregated; sparse bins keep individual points visible.`
-                : `${validCount.toLocaleString()} sessions plotted. ${missingNote}`}
+                ? `Dense bins (>= ${threshold.toLocaleString()} sessions) aggregated; sparse bins show individual points. `
+                : ''}
+              {validCount.toLocaleString()} plotted of {data.records.length.toLocaleString()} in scope. {missingNote}.
             </span>
           </>
         )}

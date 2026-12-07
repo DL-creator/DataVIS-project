@@ -245,6 +245,8 @@ export interface AttributeDomain {
   dataMax: number | null
   clipped: boolean
   quantile: number
+  clippedLow: number
+  clippedHigh: number
 }
 
 export interface AttributeDomainOptions {
@@ -260,23 +262,19 @@ export function computeAttributeDomain(
 ): AttributeDomain {
   const quantile = options.quantile ?? 0.98
   if (column.min === null || column.max === null) {
-    return { min: 0, max: 1, dataMin: null, dataMax: null, clipped: false, quantile }
+    return {
+      min: 0,
+      max: 1,
+      dataMin: null,
+      dataMax: null,
+      clipped: false,
+      quantile,
+      clippedLow: 0,
+      clippedHigh: 0,
+    }
   }
   const dataMin = column.min
   const dataMax = column.max
-  const fullDomain = (): AttributeDomain => ({
-    min: dataMin,
-    max: dataMax > dataMin ? dataMax : dataMin + 1,
-    dataMin,
-    dataMax,
-    clipped: false,
-    quantile,
-  })
-
-  if (options.fullRange || dataMax - dataMin <= FULL_RANGE_SPAN) {
-    return fullDomain()
-  }
-
   const valid: number[] = []
   for (const value of column.values) {
     if (Number.isFinite(value)) {
@@ -284,6 +282,24 @@ export function computeAttributeDomain(
     }
   }
   valid.sort((left, right) => left - right)
+
+  const makeDomain = (min: number, max: number, clipped: boolean): AttributeDomain => {
+    const upper = max > min ? max : min + 1
+    let clippedLow = 0
+    let clippedHigh = 0
+    for (const value of valid) {
+      if (value < min) clippedLow += 1
+      if (value > upper) clippedHigh += 1
+    }
+    return { min, max: upper, dataMin, dataMax, clipped, quantile, clippedLow, clippedHigh }
+  }
+
+  const fullDomain = (): AttributeDomain => makeDomain(dataMin, dataMax, false)
+
+  if (options.fullRange || dataMax - dataMin <= FULL_RANGE_SPAN) {
+    return fullDomain()
+  }
+
   const position = Math.min(
     valid.length - 1,
     Math.max(0, Math.ceil(quantile * valid.length) - 1),
@@ -292,14 +308,7 @@ export function computeAttributeDomain(
   if (cutoff >= dataMax) {
     return fullDomain()
   }
-  return {
-    min: dataMin,
-    max: cutoff > dataMin ? cutoff : dataMin + 1,
-    dataMin,
-    dataMax,
-    clipped: true,
-    quantile,
-  }
+  return makeDomain(dataMin, cutoff, true)
 }
 
 export interface AttributeAxis {
@@ -448,6 +457,7 @@ export interface BinnedPair {
   valid: number
   missingX: number
   missingY: number
+  missingEither: number
 }
 
 export function buildBinnedPair(
@@ -464,15 +474,16 @@ export function buildBinnedPair(
   let valid = 0
   let missingX = 0
   let missingY = 0
+  let missingEither = 0
   for (let index = 0; index < data.records.length; index += 1) {
     const xValue = xColumn.values[index]
     const yValue = yColumn.values[index]
-    if (!Number.isFinite(xValue)) {
-      missingX += 1
-      continue
-    }
-    if (!Number.isFinite(yValue)) {
-      missingY += 1
+    const xMissing = !Number.isFinite(xValue)
+    const yMissing = !Number.isFinite(yValue)
+    if (xMissing) missingX += 1
+    if (yMissing) missingY += 1
+    if (xMissing || yMissing) {
+      missingEither += 1
       continue
     }
     valid += 1
@@ -492,6 +503,7 @@ export function buildBinnedPair(
     valid,
     missingX,
     missingY,
+    missingEither,
   }
 }
 

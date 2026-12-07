@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ExploreFilterPanel } from '../components/ExploreFilterPanel'
 import type { FilterPanelNote } from '../components/ExploreFilterPanel'
 import { ExploreStepDiagram } from '../components/ExploreStepDiagram'
@@ -21,6 +21,12 @@ import type {
   SessionRecord,
   ShortestRouteReference,
 } from '../types'
+
+export interface SelectedOccurrence {
+  key: string
+  step: number
+  articleId: number
+}
 
 interface ExplorePageProps {
   options: ArticleOption[]
@@ -69,6 +75,8 @@ export function ExplorePage({
 }: ExplorePageProps) {
   const filters = selection.filters
   const [controlsOpen, setControlsOpen] = useState(true)
+  const [selectedOccurrences, setSelectedOccurrences] = useState<SelectedOccurrence[]>([])
+  const [inspectedRouteSessionId, setInspectedRouteSessionId] = useState<string | null>(null)
 
   const filtered = useMemo(() => filterSessionRecords(records, filters), [records, filters])
   const counts = useMemo(() => countSessionStatuses(filtered), [filtered])
@@ -80,6 +88,16 @@ export function ExplorePage({
     () => filtered.find((record) => record.id === selection.comparisonSessionId) ?? null,
     [filtered, selection.comparisonSessionId],
   )
+
+  useEffect(() => {
+    setSelectedOccurrences([])
+    setInspectedRouteSessionId(null)
+  }, [selection.startId, selection.targetId])
+
+  useEffect(() => {
+    const validKeys = new Set(filtered.map((record) => record.id))
+    setInspectedRouteSessionId((current) => current && validKeys.has(current) ? current : null)
+  }, [filtered])
   const hasEnoughSessions = filtered.length >= minSupport
   const routeInfo = useMemo(
     () => shortestRouteInfo(route, pairCount),
@@ -125,7 +143,8 @@ export function ExplorePage({
     selection.startId ?? -1,
     selection.targetId ?? -1,
     ...(route?.articleIds ?? []),
-  ], [selection.startId, selection.targetId, route])
+    ...selectedOccurrences.map((o) => o.articleId),
+  ], [selection.startId, selection.targetId, route, selectedOccurrences])
 
   const outDegreeDomainMax = useMemo(
     () => articleOutDegree.reduce<number>((maximum, degree) => (
@@ -142,6 +161,8 @@ export function ExplorePage({
     requiredArticleIds,
     outDegreeByArticle: articleOutDegree,
   }), [filtered, filters.minTransitionSessions, filters.maxSteps, requiredArticleIds, articleOutDegree])
+
+  // matching session ids are computed inside the diagram from selected occurrences + node session sets.
 
   function describeEmptyState(): { title: string; body: string; canReset?: boolean } {
     if (selection.startId === null || selection.targetId === null) {
@@ -299,10 +320,14 @@ export function ExplorePage({
                   articleCategories={articleCategories}
                   articleTextWordCount={articleTextWordCount}
                   linkGraph={linkGraph}
+                  selectedOccurrences={selectedOccurrences}
+                  onChangeSelectedOccurrences={setSelectedOccurrences}
+                  inspectedRouteSessionId={inspectedRouteSessionId}
+                  onInspectRoute={setInspectedRouteSessionId}
                   onFocusArticle={onFocusArticle}
                   onSelectSession={onSelectSession}
                   onSendSessionToCompare={onSendSessionToCompare}
-                  onClearSelection={onClearSelection}
+                  onClearSelection={() => { setSelectedOccurrences([]); setInspectedRouteSessionId(null); onClearSelection() }}
                 />
                 {primaryRecord && comparisonRecord ? (
                   <ExploreSessionComparison

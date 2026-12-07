@@ -1,7 +1,11 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PatternsDetailsPanel } from '../components/PatternsDetailsPanel'
 import { PatternsFocusedView } from '../components/PatternsFocusedView'
-import { PatternsScatterMatrix } from '../components/PatternsScatterMatrix'
+import {
+  MATRIX_OUTER_HEIGHT,
+  MATRIX_OUTER_WIDTH,
+  PatternsScatterMatrix,
+} from '../components/PatternsScatterMatrix'
 import {
   buildSessionAttributeData,
   computeAttributeDomain,
@@ -47,10 +51,13 @@ export function PatternsPage({ options, records, onSendSessionToExplore }: Patte
   const [binCount, setBinCount] = useState(DEFAULT_BIN_COUNT)
   const [fullRange, setFullRange] = useState(false)
   const [splatterThreshold, setSplatterThreshold] = useState<number | null>(null)
+  const [controlsOpen, setControlsOpen] = useState(true)
   const [attributesOpen, setAttributesOpen] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [maximized, setMaximized] = useState(false)
+  const matrixAreaRef = useRef<HTMLDivElement | null>(null)
+  const [matrixViewport, setMatrixViewport] = useState({ width: 960, height: 720 })
 
   const outcomeRecords = useMemo(
     () => filterRecordsByOutcome(records, outcome),
@@ -103,6 +110,40 @@ export function PatternsPage({ options, records, onSendSessionToExplore }: Patte
     && attributes.includes(focusedPair.y)
     ? focusedPair
     : null
+
+  useEffect(() => {
+    const element = matrixAreaRef.current
+    if (!element) {
+      return
+    }
+    const update = () => setMatrixViewport({
+      width: element.clientWidth,
+      height: element.clientHeight,
+    })
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(element)
+    window.addEventListener('resize', update)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', update)
+    }
+  }, [effectiveFocusedPair, controlsOpen, attributesOpen, advancedOpen, detailsOpen, maximized])
+
+  const matrixSize = useMemo(() => {
+    const count = Math.max(1, attributes.length)
+    const widthBudget = Math.max(280, matrixViewport.width - 4)
+    const heightBudget = Math.max(280, matrixViewport.height - 4)
+    const cell = Math.floor(Math.max(44, Math.min(
+      (widthBudget - MATRIX_OUTER_WIDTH) / count,
+      (heightBudget - MATRIX_OUTER_HEIGHT) / count,
+    )))
+    return {
+      width: MATRIX_OUTER_WIDTH + cell * count,
+      height: MATRIX_OUTER_HEIGHT + cell * count,
+      cell,
+    }
+  }, [attributes.length, matrixViewport.height, matrixViewport.width])
 
   const clippedAttributes = attributes.filter((key) => domains[key].clipped)
   const focusRequiresFinished = effectiveFocusedPair
@@ -172,22 +213,40 @@ export function PatternsPage({ options, records, onSendSessionToExplore }: Patte
   }
 
   const outcomeLabel = outcome === 'all' ? 'All sessions' : outcome === 'finished' ? 'Finished' : 'Unfinished'
+  const selectedMissingByAttribute = attributes
+    .map((key) => {
+      const definition = SESSION_ATTRIBUTE_BY_KEY[key]
+      let missing = 0
+      for (const id of selectedIds) {
+        const record = recordsById.get(id)
+        if (record && definition.getValue(record) === null) {
+          missing += 1
+        }
+      }
+      return { key, missing, shortLabel: definition.shortLabel }
+    })
+    .filter((entry) => entry.missing > 0)
 
   return (
     <div className="page-layout patterns-page">
-      <section className="panel patterns-toolbar" aria-label="Patterns toolbar">
-        <div className="patterns-toolbar-row">
-          <div className="patterns-title">
-            <p className="eyebrow">Patterns · exploratory session analysis</p>
-            <h2>Relationships in human navigation</h2>
-            <p className="footnote">
-              Each observation is one recorded session. Look for regularities, gaps, and unusually
-              large or small observations, then open an interesting session in Explore.
-            </p>
-          </div>
-          <div className="patterns-toolbar-controls">
+      {!controlsOpen ? (
+        <section className="explore-summary-strip patterns-summary-strip" aria-label="Patterns filters summary">
+          <span className="explore-summary-task">Patterns</span>
+          <span>{outcomeLabel}</span>
+          <span>{scopedRecords.length.toLocaleString()} of {records.length.toLocaleString()} sessions</span>
+          <span>{attributes.length} attributes</span>
+          {selectedIds.size > 0 ? <span className="filter-note is-warn">{selectedIds.size.toLocaleString()} selected</span> : null}
+          {filterToSelection ? <span className="filter-note is-warn">Filtered to selection</span> : null}
+          <button type="button" className="text-button" onClick={() => setControlsOpen(true)}>Edit filters</button>
+          <button type="button" className="text-button" onClick={() => setDetailsOpen((value) => !value)}>
+            {detailsOpen ? 'Hide details' : 'Details'}
+          </button>
+        </section>
+      ) : (
+        <section className="patterns-controls" aria-label="Patterns filters">
+          <div className="patterns-controls-row">
             <label className="patterns-select">
-              <span>Outcome</span>
+              <span className="filter-field-title">Outcome</span>
               <select
                 value={outcome}
                 onChange={(event) => setOutcome(event.target.value as SessionOutcomeFilter)}
@@ -197,230 +256,195 @@ export function PatternsPage({ options, records, onSendSessionToExplore }: Patte
                 <option value="unfinished">Unfinished</option>
               </select>
             </label>
-            <button
-              type="button"
-              className="secondary-button"
-              aria-expanded={attributesOpen}
-              onClick={() => setAttributesOpen((value) => !value)}
-            >
-              Attributes ({attributes.length}/{MAX_PATTERN_ATTRIBUTES})
-            </button>
-            <button
-              type="button"
-              className="secondary-button"
-              aria-expanded={advancedOpen}
-              onClick={() => setAdvancedOpen((value) => !value)}
-            >
-              Settings
-            </button>
-            <button
-              type="button"
-              className="secondary-button"
-              aria-expanded={detailsOpen}
-              onClick={() => setDetailsOpen((value) => !value)}
-            >
-              Details
-            </button>
-            <button type="button" className="text-button" onClick={resetControls}>Reset all</button>
-          </div>
-        </div>
-        <div className="patterns-chip-row">
-          <span className="pattern-active-chip">{outcomeLabel} · {outcomeRecords.length.toLocaleString()} of {records.length.toLocaleString()}</span>
-          <span className="pattern-active-chip">{scopedRecords.length.toLocaleString()} sessions in view</span>
-          <span className="pattern-active-chip">Bin resolution · {binCount}</span>
-          {attributes.map((key) => {
-            const definition = SESSION_ATTRIBUTE_BY_KEY[key]
-            return (
-              <span key={key} className="pattern-active-chip">
-                {definition.shortLabel}{definition.requiresFinished ? '*' : ''}
+            <div className="patterns-toolbar-meta">
+              <span className="pattern-scope">
+                <strong>{scopedRecords.length.toLocaleString()}</strong>
+                {scopedRecords.length === records.length ? '' : ` of ${records.length.toLocaleString()}`}
+                {' '}sessions
               </span>
-            )
-          })}
-          {selectedIds.size > 0 ? (
-            <span className="pattern-active-chip is-selection">{selectedIds.size.toLocaleString()} selected</span>
-          ) : null}
-          {filterToSelection ? (
-            <span className="pattern-active-chip is-selection">Filtered to selection</span>
-          ) : null}
-        </div>
-      </section>
-
-      {attributesOpen ? (
-        <section className="panel patterns-attributes" aria-label="Attribute selection">
-          <div className="panel-heading">
-            <div>
-              <p className="eyebrow">Attribute selection</p>
-              <h2>Choose 2–6 navigation attributes</h2>
+              {selectedIds.size > 0 ? <span className="filter-note is-warn">{selectedIds.size.toLocaleString()} selected</span> : null}
+              {filterToSelection ? <span className="filter-note is-warn">Filtered to selection</span> : null}
+              {selectedMissingByAttribute.length > 0 ? (
+                <span className="pattern-missing-note">
+                  Selected missing in some plots: {selectedMissingByAttribute.map((entry) => `${entry.shortLabel} (${entry.missing.toLocaleString()})`).join(', ')}
+                </span>
+              ) : null}
             </div>
-            <span className="footnote">* Only defined for finished sessions</span>
+            <div className="patterns-controls-actions">
+              <button type="button" className="secondary-button" aria-expanded={attributesOpen} onClick={() => { setAttributesOpen((value) => !value); setAdvancedOpen(false) }}>
+                Attributes ({attributes.length})
+              </button>
+              <button type="button" className="secondary-button" aria-expanded={advancedOpen} onClick={() => { setAdvancedOpen((value) => !value); setAttributesOpen(false) }}>
+                Settings
+              </button>
+              <button type="button" className="secondary-button" aria-expanded={detailsOpen} onClick={() => setDetailsOpen((value) => !value)}>
+                Details
+              </button>
+              <button type="button" className="text-button" onClick={resetControls}>Reset</button>
+              <button type="button" className="text-button" onClick={() => setControlsOpen(false)}>Hide filters</button>
+            </div>
           </div>
-          <div className="pattern-attribute-grid">
-            {SESSION_ATTRIBUTES.map((definition) => {
-              const checked = attributes.includes(definition.key)
-              const disabled = checked
-                ? attributes.length <= MIN_PATTERN_ATTRIBUTES
-                : attributes.length >= MAX_PATTERN_ATTRIBUTES
-              return (
-                <label
-                  key={definition.key}
-                  className={`pattern-attribute-option${checked ? ' is-checked' : ''}`}
-                >
+          {attributesOpen ? (
+            <section className="panel patterns-attributes" aria-label="Attribute selection">
+              <div className="panel-heading">
+                <div>
+                  <p className="eyebrow">Attribute selection</p>
+                  <h2>Choose 2–6 navigation attributes</h2>
+                </div>
+                <span className="footnote">* Only defined for finished sessions</span>
+              </div>
+              <div className="pattern-attribute-grid">
+                {SESSION_ATTRIBUTES.map((definition) => {
+                  const checked = attributes.includes(definition.key)
+                  const disabled = checked
+                    ? attributes.length <= MIN_PATTERN_ATTRIBUTES
+                    : attributes.length >= MAX_PATTERN_ATTRIBUTES
+                  return (
+                    <label
+                      key={definition.key}
+                      className={`pattern-attribute-option${checked ? ' is-checked' : ''}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={disabled}
+                        onChange={() => toggleAttribute(definition.key)}
+                      />
+                      <span className="pattern-attribute-name">
+                        {definition.label}{definition.requiresFinished ? ' *' : ''}
+                      </span>
+                      <small>{definition.description}</small>
+                    </label>
+                  )
+                })}
+              </div>
+            </section>
+          ) : null}
+
+          {advancedOpen ? (
+            <section className="panel patterns-advanced" aria-label="Visualization settings">
+              <div className="panel-heading">
+                <div>
+                  <p className="eyebrow">Settings</p>
+                  <h2>Binning and color</h2>
+                </div>
+                <button type="button" className="text-button" onClick={() => setAdvancedOpen(false)}>
+                  Close
+                </button>
+              </div>
+              <div className="patterns-advanced-grid">
+                <label className="patterns-select">
+                  <span>Color scale</span>
+                  <select
+                    value={colorScale}
+                    onChange={(event) => setColorScale(event.target.value as PatternColorScale)}
+                  >
+                    <option value="log">Logarithmic</option>
+                    <option value="linear">Linear</option>
+                  </select>
+                </label>
+                <label className="patterns-select">
+                  <span>Color value</span>
+                  <select
+                    value={densityMode}
+                    onChange={(event) => setDensityMode(event.target.value as PatternDensityMode)}
+                  >
+                    <option value="count">Session count</option>
+                    <option value="proportion">Share of plotted sessions</option>
+                  </select>
+                </label>
+                <label className="patterns-select">
+                  <span>Bin resolution</span>
+                  <input
+                    type="number"
+                    min={6}
+                    max={48}
+                    value={binCount}
+                    onChange={(event) => {
+                      const next = Number(event.target.value)
+                      if (Number.isFinite(next)) {
+                        setBinCount(Math.max(6, Math.min(48, Math.round(next))))
+                      }
+                    }}
+                  />
+                </label>
+                <label className="patterns-select">
+                  <span>Splatter threshold</span>
+                  <input
+                    type="number"
+                    min={2}
+                    placeholder="auto"
+                    value={splatterThreshold ?? ''}
+                    onChange={(event) => {
+                      const next = Number(event.target.value)
+                      setSplatterThreshold(
+                        event.target.value === '' || !Number.isFinite(next)
+                          ? null
+                          : Math.max(2, Math.round(next)),
+                      )
+                    }}
+                  />
+                </label>
+                <label className="pattern-toggle">
                   <input
                     type="checkbox"
-                    checked={checked}
-                    disabled={disabled}
-                    onChange={() => toggleAttribute(definition.key)}
+                    checked={fullRange}
+                    onChange={(event) => setFullRange(event.target.checked)}
                   />
-                  <span className="pattern-attribute-name">
-                    {definition.label}{definition.requiresFinished ? ' *' : ''}
-                  </span>
-                  <small>{definition.description}</small>
+                  <span>Use full axis ranges (no 98th percentile cap)</span>
                 </label>
-              )
-            })}
-          </div>
+              </div>
+              <p className="footnote">
+                Color encodes {densityMode === 'count' ? 'session count per bin' : 'share of sessions plotted in that pairwise view'}.
+                Log color scaling is independent from axis scaling. Domains are computed over all sessions for stable comparison.
+                {clippedAttributes.length > 0
+                  ? ` Capped axes: ${clippedAttributes.map((key) => {
+                    const domain = domains[key]
+                    return `${SESSION_ATTRIBUTE_BY_KEY[key].shortLabel} (>${domain.max.toLocaleString()}: ${domain.clippedHigh.toLocaleString()})`
+                  }).join(', ')}. Capped values remain in the top bin and can be inspected with full range.`
+                  : ' Axes use full observed ranges.'}
+              </p>
+            </section>
+          ) : null}
         </section>
-      ) : null}
-
-      {advancedOpen ? (
-        <section className="panel patterns-advanced" aria-label="Visualization settings">
-          <div className="panel-heading">
-            <div>
-              <p className="eyebrow">Visualization settings</p>
-              <h2>Binning, color, and density</h2>
-            </div>
-            <button type="button" className="text-button" onClick={() => setAdvancedOpen(false)}>
-              Close
-            </button>
-          </div>
-          <div className="patterns-advanced-grid">
-            <label className="patterns-select">
-              <span>Color scale</span>
-              <select
-                value={colorScale}
-                onChange={(event) => setColorScale(event.target.value as PatternColorScale)}
-              >
-                <option value="log">Logarithmic</option>
-                <option value="linear">Linear</option>
-              </select>
-            </label>
-            <label className="patterns-select">
-              <span>Density values</span>
-              <select
-                value={densityMode}
-                onChange={(event) => setDensityMode(event.target.value as PatternDensityMode)}
-              >
-                <option value="count">Session count</option>
-                <option value="proportion">Share of plotted sessions</option>
-              </select>
-            </label>
-            <label className="patterns-select">
-              <span>Bin resolution</span>
-              <input
-                type="number"
-                min={6}
-                max={48}
-                value={binCount}
-                onChange={(event) => {
-                  const next = Number(event.target.value)
-                  if (Number.isFinite(next)) {
-                    setBinCount(Math.max(6, Math.min(48, Math.round(next))))
-                  }
-                }}
-              />
-            </label>
-            <label className="patterns-select">
-              <span>Splatter density threshold</span>
-              <input
-                type="number"
-                min={2}
-                placeholder="auto"
-                value={splatterThreshold ?? ''}
-                onChange={(event) => {
-                  const next = Number(event.target.value)
-                  setSplatterThreshold(
-                    event.target.value === '' || !Number.isFinite(next)
-                      ? null
-                      : Math.max(2, Math.round(next)),
-                  )
-                }}
-              />
-            </label>
-            <label className="pattern-toggle">
-              <input
-                type="checkbox"
-                checked={fullRange}
-                onChange={(event) => setFullRange(event.target.checked)}
-              />
-              <span>Use full axis ranges instead of the 98th percentile cap</span>
-            </label>
-          </div>
-          <p className="footnote">
-            Bins aggregate sessions; color encodes how many sessions fall in a bin (or the share of
-            plotted sessions). Low-frequency bins stay distinguishable from empty bins. Axis
-            domains and bin boundaries are computed over all sessions so outcome groups remain
-            comparable. Splatter is a simplified variant: dense bins are aggregated while sessions
-            in sparse bins keep individual points; the automatic threshold is the 90th percentile
-            of occupied-bin counts, with a minimum of two.
-            {clippedAttributes.length > 0
-              ? ` Heavy-tailed axes currently capped: ${clippedAttributes.map((key) => SESSION_ATTRIBUTE_BY_KEY[key].shortLabel).join(', ')}. Capped values are aggregated into the top bin and remain selectable through the focused view or full-range setting.`
-              : ' Axis ranges currently use the full observed values.'}
-          </p>
-        </section>
-      ) : null}
+      )}
 
       <div className={`patterns-main${effectiveFocusedPair ? ' has-focus' : ''}${maximized ? ' is-maximized' : ''}`}>
         <section className="panel patterns-matrix-panel" aria-label="Scatterplot matrix">
-          <div className="panel-heading">
-            <div>
-              <p className="eyebrow">Scatterplot matrix</p>
-              <h2>{attributes.length} attributes · binned lower triangle</h2>
-            </div>
-            <div className="heading-actions">
-              <span className="badge">{scopedRecords.length.toLocaleString()} sessions</span>
-              {effectiveFocusedPair ? (
-                <button type="button" className="text-button" onClick={() => setFocusedPair(null)}>
-                  Close focus
-                </button>
-              ) : null}
-            </div>
+          <div ref={matrixAreaRef} className="patterns-matrix-area">
+            <PatternsScatterMatrix
+              data={data}
+              attributes={attributes}
+              axes={axes}
+              selectedIndexes={selectedIndexes}
+              focusedPair={effectiveFocusedPair}
+              densityMode={densityMode}
+              colorScale={colorScale}
+              size={matrixSize}
+              onSelectPair={handleSelectPair}
+            />
           </div>
-          <PatternsScatterMatrix
-            data={data}
-            attributes={attributes}
-            axes={axes}
-            selectedIndexes={selectedIndexes}
-            focusedPair={effectiveFocusedPair}
-            densityMode={densityMode}
-            colorScale={colorScale}
-            onSelectPair={handleSelectPair}
-          />
           <div className="patterns-matrix-legend" aria-label="Matrix color legend">
-            <span>
-              Color: {densityMode === 'count' ? 'sessions per bin' : 'share of plotted sessions'}
-            </span>
+            <span>{densityMode === 'count' ? 'Sessions per bin' : 'Share of plotted sessions'}</span>
+            <span className="patterns-legend-swatch is-empty">empty</span>
             <i className="patterns-matrix-gradient" />
-            <span>fewer → more</span>
+            <span>low → high ({colorScale})</span>
             <span className="patterns-matrix-legend-note">
-              {colorScale === 'log' ? 'logarithmic' : 'linear'} scale · diagonal bars show
-              univariate counts · orange marks selected sessions
+              Diagonal = univariate count · orange = selection · click a cell to focus
+            </span>
+            <span
+              className="patterns-matrix-legend-note"
+              title="Attributes marked * are defined only for finished sessions. Missing values are excluded, not zero-filled."
+            >
+              * finished sessions only; missing values excluded
             </span>
           </div>
-          <p className="footnote patterns-matrix-note">
-            Diagonal histograms show univariate distributions; the lower triangle shows pairwise
-            binned density; the upper triangle is intentionally empty to avoid redundant views.
-            Hover for bin ranges and click a cell to enlarge the relationship. Attributes marked *
-            are only defined for finished sessions; sessions without a value are omitted from those
-            axes rather than zero-filled. No sampling or statistical outlier detection is applied,
-            so visually unusual observations may be rare valid sessions or data-quality issues.
-          </p>
         </section>
 
         {effectiveFocusedPair ? (
           <section className="panel patterns-focus-panel" aria-label="Focused relationship">
             <div className="panel-heading">
               <div>
-                <p className="eyebrow">Focused relationship</p>
                 <h2>
                   {SESSION_ATTRIBUTE_BY_KEY[effectiveFocusedPair.y].label}
                   {' × '}

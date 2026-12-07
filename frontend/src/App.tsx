@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ExplorePage } from './pages/ExplorePage'
 import { OverviewPage } from './pages/OverviewPage'
 import { PatternsPage } from './pages/PatternsPage'
-import { MatrixPage } from './pages/MatrixPage'
 import {
   buildPairCountLookup,
   createArticleOptions,
@@ -32,6 +31,10 @@ function pageFromHash(hash: string): AppPage {
   return 'explore'
 }
 
+function isMatrixHash(hash: string): boolean {
+  return hash === '#/matrix'
+}
+
 const EMPTY_SELECTION: SelectionState = {
   startId: null,
   targetId: null,
@@ -40,6 +43,8 @@ const EMPTY_SELECTION: SelectionState = {
   comparisonSessionId: null,
   focusedArticleId: null,
   stepIndex: null,
+  selectedOccurrences: [],
+  inspectedRouteSessionId: null,
 }
 
 export default function App() {
@@ -47,7 +52,7 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [page, setPage] = useState<AppPage>(() => pageFromHash(window.location.hash))
   const [selection, setSelection] = useState<SelectionState>(EMPTY_SELECTION)
-  const [overviewFocusRequest, setOverviewFocusRequest] = useState<OverviewFocusRequest | null>(null)
+  const [overviewFocusRequest] = useState<OverviewFocusRequest | null>(null)
   const selectionInitialized = useRef(false)
 
   useEffect(() => {
@@ -78,7 +83,16 @@ export default function App() {
 
   useEffect(() => {
     function handleHashChange() {
+      if (isMatrixHash(window.location.hash)) {
+        window.history.replaceState(null, '', '#/patterns')
+        setPage('patterns')
+        return
+      }
       setPage(pageFromHash(window.location.hash))
+    }
+    if (isMatrixHash(window.location.hash)) {
+      window.history.replaceState(null, '', '#/patterns')
+      setPage('patterns')
     }
     window.addEventListener('hashchange', handleHashChange)
     return () => window.removeEventListener('hashchange', handleHashChange)
@@ -201,37 +215,6 @@ export default function App() {
     navigate('explore')
   }
 
-  function sendSessionIdToExplore(sessionId: string) {
-    const record = data?.records.find((candidate) => candidate.id === sessionId)
-    if (!record) {
-      return
-    }
-    sendSessionToExplore(record)
-  }
-
-  function openOverviewArticle(articleId: number) {
-    setOverviewFocusRequest({ articleId, transition: null, nonce: Date.now() })
-    navigate('overview')
-  }
-
-  function openOverviewTransition(source: number, target: number) {
-    setOverviewFocusRequest({ articleId: source, transition: { source, target }, nonce: Date.now() })
-    navigate('overview')
-  }
-
-  function openPairInExplore(startId: number, targetId: number) {
-    setSelection((previous) => ({
-      ...previous,
-      startId,
-      targetId,
-      primarySessionId: null,
-      comparisonSessionId: null,
-      focusedArticleId: null,
-      stepIndex: null,
-    }))
-    navigate('explore')
-  }
-
   function changeFilters(filters: ExploreFilters) {
     setSelection((previous) => ({ ...previous, filters }))
   }
@@ -286,14 +269,6 @@ export default function App() {
             Explore
           </a>
           <a
-            href="#/matrix"
-            className={page === 'matrix' ? 'page-nav-link is-active' : 'page-nav-link'}
-            aria-current={page === 'matrix' ? 'page' : undefined}
-            onClick={() => setPage('matrix')}
-          >
-            Matrix
-          </a>
-          <a
             href="#/patterns"
             className={page === 'patterns' ? 'page-nav-link is-active' : 'page-nav-link'}
             aria-current={page === 'patterns' ? 'page' : undefined}
@@ -345,19 +320,6 @@ export default function App() {
               quality={data.quality}
               articleOutDegree={data.articleOutDegree}
               focusRequest={overviewFocusRequest}
-            />
-          ) : page === 'matrix' ? (
-            <MatrixPage
-              options={options}
-              allRecords={data.records}
-              articles={data.articles}
-              articleOutLinks={data.articleOutLinks}
-              articleCategories={data.articleCategories}
-              onOpenArticleInOverview={openOverviewArticle}
-              onOpenTransitionInOverview={openOverviewTransition}
-              onOpenPairInExplore={openPairInExplore}
-              onSendSessionToExplore={sendSessionIdToExplore}
-              onSendSessionToCompare={sendSessionToCompare}
             />
           ) : (
             <PatternsPage
