@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ExplorePage } from './pages/ExplorePage'
 import { OverviewPage } from './pages/OverviewPage'
 import { PatternsPage } from './pages/PatternsPage'
+import { MatrixPage } from './pages/MatrixPage'
 import {
   buildPairCountLookup,
   createArticleOptions,
@@ -16,7 +17,7 @@ import {
   findShortestRoute,
 } from './lib/exploreSessions'
 import { suggestComparisonRecord } from './lib/sessionComparison'
-import type { AppData, AppPage, ExploreFilters, SelectionState, SessionRecord } from './types'
+import type { AppData, AppPage, ExploreFilters, OverviewFocusRequest, SelectionState, SessionRecord } from './types'
 
 function pageFromHash(hash: string): AppPage {
   if (hash === '#/patterns') {
@@ -24,6 +25,9 @@ function pageFromHash(hash: string): AppPage {
   }
   if (hash === '#/overview') {
     return 'overview'
+  }
+  if (hash === '#/matrix') {
+    return 'matrix'
   }
   return 'explore'
 }
@@ -43,6 +47,7 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [page, setPage] = useState<AppPage>(() => pageFromHash(window.location.hash))
   const [selection, setSelection] = useState<SelectionState>(EMPTY_SELECTION)
+  const [overviewFocusRequest, setOverviewFocusRequest] = useState<OverviewFocusRequest | null>(null)
   const selectionInitialized = useRef(false)
 
   useEffect(() => {
@@ -196,6 +201,37 @@ export default function App() {
     navigate('explore')
   }
 
+  function sendSessionIdToExplore(sessionId: string) {
+    const record = data?.records.find((candidate) => candidate.id === sessionId)
+    if (!record) {
+      return
+    }
+    sendSessionToExplore(record)
+  }
+
+  function openOverviewArticle(articleId: number) {
+    setOverviewFocusRequest({ articleId, transition: null, nonce: Date.now() })
+    navigate('overview')
+  }
+
+  function openOverviewTransition(source: number, target: number) {
+    setOverviewFocusRequest({ articleId: source, transition: { source, target }, nonce: Date.now() })
+    navigate('overview')
+  }
+
+  function openPairInExplore(startId: number, targetId: number) {
+    setSelection((previous) => ({
+      ...previous,
+      startId,
+      targetId,
+      primarySessionId: null,
+      comparisonSessionId: null,
+      focusedArticleId: null,
+      stepIndex: null,
+    }))
+    navigate('explore')
+  }
+
   function changeFilters(filters: ExploreFilters) {
     setSelection((previous) => ({ ...previous, filters }))
   }
@@ -250,6 +286,14 @@ export default function App() {
             Explore
           </a>
           <a
+            href="#/matrix"
+            className={page === 'matrix' ? 'page-nav-link is-active' : 'page-nav-link'}
+            aria-current={page === 'matrix' ? 'page' : undefined}
+            onClick={() => setPage('matrix')}
+          >
+            Matrix
+          </a>
+          <a
             href="#/patterns"
             className={page === 'patterns' ? 'page-nav-link is-active' : 'page-nav-link'}
             aria-current={page === 'patterns' ? 'page' : undefined}
@@ -300,6 +344,20 @@ export default function App() {
               pairCounts={data.pairCounts}
               quality={data.quality}
               articleOutDegree={data.articleOutDegree}
+              focusRequest={overviewFocusRequest}
+            />
+          ) : page === 'matrix' ? (
+            <MatrixPage
+              options={options}
+              allRecords={data.records}
+              articles={data.articles}
+              articleOutLinks={data.articleOutLinks}
+              articleCategories={data.articleCategories}
+              onOpenArticleInOverview={openOverviewArticle}
+              onOpenTransitionInOverview={openOverviewTransition}
+              onOpenPairInExplore={openPairInExplore}
+              onSendSessionToExplore={sendSessionIdToExplore}
+              onSendSessionToCompare={sendSessionToCompare}
             />
           ) : (
             <PatternsPage

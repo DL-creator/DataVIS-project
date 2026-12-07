@@ -1,0 +1,683 @@
+import type { SessionRecord, SessionStatus } from '../types.js'
+
+export type SessionOutcomeFilter = 'all' | SessionStatus
+
+export type PatternRepresentation = 'standard' | 'binned' | 'splatter'
+
+export type PatternDensityMode = 'count' | 'proportion'
+
+export type PatternColorScale = 'linear' | 'log'
+
+export type SessionAttributeKey =
+  | 'actions'
+  | 'forwardClicks'
+  | 'backClicks'
+  | 'uniqueArticles'
+  | 'revisits'
+  | 'duration'
+  | 'backRate'
+  | 'revisitRate'
+  | 'initialDistance'
+  | 'excessSteps'
+
+export type SessionAttributeKind = 'count' | 'duration' | 'rate'
+
+export interface SessionAttributeDefinition {
+  key: SessionAttributeKey
+  label: string
+  shortLabel: string
+  description: string
+  unit: string
+  kind: SessionAttributeKind
+  integer: boolean
+  requiresFinished: boolean
+  getValue: (record: SessionRecord) => number | null
+}
+
+export const SESSION_ATTRIBUTES: SessionAttributeDefinition[] = [
+  {
+    key: 'actions',
+    label: 'Navigation actions',
+    shortLabel: 'Actions',
+    description:
+      'Recorded navigation actions excluding the initial landing page: forward article clicks (including revisits) plus back clicks. Derived as recorded path length minus one.',
+    unit: 'actions',
+    kind: 'count',
+    integer: true,
+    requiresFinished: false,
+    getValue: (record) => Math.max(0, record.rawLength - 1),
+  },
+  {
+    key: 'forwardClicks',
+    label: 'Forward article clicks',
+    shortLabel: 'Forward clicks',
+    description:
+      'Article selections that are not back clicks, including repeated selections of already visited articles. Derived as navigation actions minus back clicks.',
+    unit: 'clicks',
+    kind: 'count',
+    integer: true,
+    requiresFinished: false,
+    getValue: (record) => Math.max(0, record.rawLength - 1 - record.backClicks),
+  },
+  {
+    key: 'backClicks',
+    label: 'Back clicks',
+    shortLabel: 'Back clicks',
+    description:
+      'Number of recorded browser back-button actions. A back click is not counted as a revisit.',
+    unit: 'clicks',
+    kind: 'count',
+    integer: true,
+    requiresFinished: false,
+    getValue: (record) => record.backClicks,
+  },
+  {
+    key: 'uniqueArticles',
+    label: 'Unique visited articles',
+    shortLabel: 'Unique articles',
+    description:
+      'Distinct articles in the reconstructed effective path, including the starting article. Derived as effective path length minus effective revisits.',
+    unit: 'articles',
+    kind: 'count',
+    integer: true,
+    requiresFinished: false,
+    getValue: (record) => record.effectiveLength - record.effectiveRevisits,
+  },
+  {
+    key: 'revisits',
+    label: 'Revisits',
+    shortLabel: 'Revisits',
+    description:
+      'Reconstructed visits to an article already present in the effective path. A back click is not a revisit.',
+    unit: 'revisits',
+    kind: 'count',
+    integer: true,
+    requiresFinished: false,
+    getValue: (record) => record.effectiveRevisits,
+  },
+  {
+    key: 'duration',
+    label: 'Session duration',
+    shortLabel: 'Duration',
+    description:
+      'Recorded elapsed session duration in seconds. This is wall-clock duration and may include idle time; it is not active navigation time.',
+    unit: 'seconds',
+    kind: 'duration',
+    integer: false,
+    requiresFinished: false,
+    getValue: (record) => record.durationSeconds,
+  },
+  {
+    key: 'backRate',
+    label: 'Backtracking rate',
+    shortLabel: 'Back rate',
+    description:
+      'Back clicks divided by navigation actions. Missing when a session has no navigation actions. This is a share, not a percentage of articles.',
+    unit: 'share',
+    kind: 'rate',
+    integer: false,
+    requiresFinished: false,
+    getValue: (record) => {
+      const actions = Math.max(0, record.rawLength - 1)
+      return actions > 0 ? record.backClicks / actions : null
+    },
+  },
+  {
+    key: 'revisitRate',
+    label: 'Revisit rate',
+    shortLabel: 'Revisit rate',
+    description:
+      'Effective revisits divided by effective path length (including the starting article). Missing when the effective path is empty.',
+    unit: 'share',
+    kind: 'rate',
+    integer: false,
+    requiresFinished: false,
+    getValue: (record) => (
+      record.effectiveLength > 0 ? record.effectiveRevisits / record.effectiveLength : null
+    ),
+  },
+  {
+    key: 'initialDistance',
+    label: 'Shortest-path distance',
+    shortLabel: 'Shortest path',
+    description:
+      'Directed shortest-path distance from the recorded start to the intended target. Available when a directed route exists. This is a lower bound, not a reconstructed route.',
+    unit: 'links',
+    kind: 'count',
+    integer: true,
+    requiresFinished: false,
+    getValue: (record) => record.initialDistance,
+  },
+  {
+    key: 'excessSteps',
+    label: 'Excess steps',
+    shortLabel: 'Excess steps',
+    description:
+      'Effective path length minus one minus the shortest-path distance. Defined only for finished sessions with a reachable target and a valid replay. Missing values are not replaced with zero.',
+    unit: 'actions',
+    kind: 'count',
+    integer: true,
+    requiresFinished: true,
+    getValue: (record) => record.excessSteps,
+  },
+]
+
+export const SESSION_ATTRIBUTE_BY_KEY: Record<SessionAttributeKey, SessionAttributeDefinition> =
+  SESSION_ATTRIBUTES.reduce((result, definition) => {
+    result[definition.key] = definition
+    return result
+  }, {} as Record<SessionAttributeKey, SessionAttributeDefinition>)
+
+export const DEFAULT_PATTERN_ATTRIBUTES: SessionAttributeKey[] = [
+  'actions',
+  'duration',
+  'uniqueArticles',
+  'backRate',
+  'excessSteps',
+]
+
+export const MIN_PATTERN_ATTRIBUTES = 2
+export const MAX_PATTERN_ATTRIBUTES = 6
+
+export interface AttributeColumn {
+  definition: SessionAttributeDefinition
+  values: Float64Array
+  missing: number
+  min: number | null
+  max: number | null
+}
+
+export interface SessionAttributeData {
+  records: SessionRecord[]
+  indexById: Map<string, number>
+  columns: Record<SessionAttributeKey, AttributeColumn>
+}
+
+export function buildSessionAttributeData(records: SessionRecord[]): SessionAttributeData {
+  const columns = {} as Record<SessionAttributeKey, AttributeColumn>
+  for (const definition of SESSION_ATTRIBUTES) {
+    columns[definition.key] = {
+      definition,
+      values: new Float64Array(records.length).fill(Number.NaN),
+      missing: 0,
+      min: null,
+      max: null,
+    }
+  }
+
+  const indexById = new Map<string, number>()
+  records.forEach((record, index) => {
+    indexById.set(record.id, index)
+    for (const definition of SESSION_ATTRIBUTES) {
+      const column = columns[definition.key]
+      const value = definition.getValue(record)
+      if (value === null || !Number.isFinite(value)) {
+        column.missing += 1
+        continue
+      }
+      column.values[index] = value
+      column.min = column.min === null ? value : Math.min(column.min, value)
+      column.max = column.max === null ? value : Math.max(column.max, value)
+    }
+  })
+
+  return { records, indexById, columns }
+}
+
+export function filterRecordsByOutcome(
+  records: SessionRecord[],
+  outcome: SessionOutcomeFilter,
+): SessionRecord[] {
+  return outcome === 'all' ? records : records.filter((record) => record.status === outcome)
+}
+
+export function filterRecordsByIds(
+  records: SessionRecord[],
+  ids: ReadonlySet<string>,
+): SessionRecord[] {
+  return records.filter((record) => ids.has(record.id))
+}
+
+export interface AttributeDomain {
+  min: number
+  max: number
+  dataMin: number | null
+  dataMax: number | null
+  clipped: boolean
+  quantile: number
+}
+
+export interface AttributeDomainOptions {
+  fullRange?: boolean
+  quantile?: number
+}
+
+const FULL_RANGE_SPAN = 50
+
+export function computeAttributeDomain(
+  column: AttributeColumn,
+  options: AttributeDomainOptions = {},
+): AttributeDomain {
+  const quantile = options.quantile ?? 0.98
+  if (column.min === null || column.max === null) {
+    return { min: 0, max: 1, dataMin: null, dataMax: null, clipped: false, quantile }
+  }
+  const dataMin = column.min
+  const dataMax = column.max
+  const fullDomain = (): AttributeDomain => ({
+    min: dataMin,
+    max: dataMax > dataMin ? dataMax : dataMin + 1,
+    dataMin,
+    dataMax,
+    clipped: false,
+    quantile,
+  })
+
+  if (options.fullRange || dataMax - dataMin <= FULL_RANGE_SPAN) {
+    return fullDomain()
+  }
+
+  const valid: number[] = []
+  for (const value of column.values) {
+    if (Number.isFinite(value)) {
+      valid.push(value)
+    }
+  }
+  valid.sort((left, right) => left - right)
+  const position = Math.min(
+    valid.length - 1,
+    Math.max(0, Math.ceil(quantile * valid.length) - 1),
+  )
+  const cutoff = valid[position]
+  if (cutoff >= dataMax) {
+    return fullDomain()
+  }
+  return {
+    min: dataMin,
+    max: cutoff > dataMin ? cutoff : dataMin + 1,
+    dataMin,
+    dataMax,
+    clipped: true,
+    quantile,
+  }
+}
+
+export interface AttributeAxis {
+  key: SessionAttributeKey
+  min: number
+  max: number
+  binWidth: number
+  binCount: number
+  integer: boolean
+  tickValues: number[]
+}
+
+function buildTicks(min: number, max: number, integer: boolean): number[] {
+  const span = max - min
+  if (integer && span <= 10) {
+    return Array.from({ length: Math.round(span) + 1 }, (_, index) => min + index)
+  }
+  const stepCount = 4
+  return Array.from(
+    { length: stepCount + 1 },
+    (_, index) => min + (span * index) / stepCount,
+  )
+}
+
+export function makeAttributeAxis(
+  definition: SessionAttributeDefinition,
+  min: number,
+  max: number,
+  targetBins: number,
+): AttributeAxis {
+  let lower = min
+  let upper = max
+  if (!Number.isFinite(lower)) lower = 0
+  if (!Number.isFinite(upper)) upper = lower + 1
+  if (!(upper > lower)) upper = lower + 1
+  const span = upper - lower
+  const desired = Math.max(2, Math.min(64, Math.round(targetBins)))
+  let binWidth = span / desired
+  let binCount = desired
+  let integer = false
+  if (definition.integer && span <= desired) {
+    integer = true
+    binWidth = 1
+    binCount = Math.max(1, Math.round(span))
+  }
+  return {
+    key: definition.key,
+    min: lower,
+    max: upper,
+    binWidth,
+    binCount,
+    integer,
+    tickValues: buildTicks(lower, upper, integer),
+  }
+}
+
+export function createAttributeAxis(
+  column: AttributeColumn,
+  domain: AttributeDomain,
+  targetBins: number,
+): AttributeAxis {
+  return makeAttributeAxis(column.definition, domain.min, domain.max, targetBins)
+}
+
+export function binIndex(value: number, axis: AttributeAxis): number {
+  if (!Number.isFinite(value)) {
+    return -1
+  }
+  const clamped = Math.min(axis.max, Math.max(axis.min, value))
+  const raw = Math.floor((clamped - axis.min) / axis.binWidth)
+  return Math.max(0, Math.min(axis.binCount - 1, raw))
+}
+
+export interface BinBounds {
+  lower: number
+  upper: number
+}
+
+export function binBounds(axis: AttributeAxis, index: number): BinBounds {
+  const lower = axis.min + index * axis.binWidth
+  return { lower, upper: lower + axis.binWidth }
+}
+
+export interface Histogram {
+  counts: Float64Array
+  maxCount: number
+  valid: number
+  missing: number
+  selectedCounts: Float64Array
+}
+
+export function buildHistogram(
+  column: AttributeColumn,
+  axis: AttributeAxis,
+  selectedIndexes: readonly number[] = [],
+): Histogram {
+  const counts = new Float64Array(axis.binCount)
+  let maxCount = 0
+  let valid = 0
+  for (const value of column.values) {
+    if (!Number.isFinite(value)) {
+      continue
+    }
+    valid += 1
+    const index = binIndex(value, axis)
+    counts[index] += 1
+    maxCount = Math.max(maxCount, counts[index])
+  }
+  const selectedCounts = buildSelectedHistogram(
+    column,
+    axis,
+    selectedIndexes,
+  )
+  return {
+    counts,
+    maxCount,
+    valid,
+    missing: column.values.length - valid,
+    selectedCounts,
+  }
+}
+
+export function buildSelectedHistogram(
+  column: AttributeColumn,
+  axis: AttributeAxis,
+  selectedIndexes: readonly number[],
+): Float64Array {
+  const counts = new Float64Array(axis.binCount)
+  for (const recordIndex of selectedIndexes) {
+    const value = column.values[recordIndex]
+    if (!Number.isFinite(value)) {
+      continue
+    }
+    counts[binIndex(value, axis)] += 1
+  }
+  return counts
+}
+
+export interface BinnedPair {
+  xKey: SessionAttributeKey
+  yKey: SessionAttributeKey
+  xAxis: AttributeAxis
+  yAxis: AttributeAxis
+  counts: Float64Array
+  maxCount: number
+  valid: number
+  missingX: number
+  missingY: number
+}
+
+export function buildBinnedPair(
+  data: SessionAttributeData,
+  xKey: SessionAttributeKey,
+  yKey: SessionAttributeKey,
+  xAxis: AttributeAxis,
+  yAxis: AttributeAxis,
+): BinnedPair {
+  const xColumn = data.columns[xKey]
+  const yColumn = data.columns[yKey]
+  const counts = new Float64Array(xAxis.binCount * yAxis.binCount)
+  let maxCount = 0
+  let valid = 0
+  let missingX = 0
+  let missingY = 0
+  for (let index = 0; index < data.records.length; index += 1) {
+    const xValue = xColumn.values[index]
+    const yValue = yColumn.values[index]
+    if (!Number.isFinite(xValue)) {
+      missingX += 1
+      continue
+    }
+    if (!Number.isFinite(yValue)) {
+      missingY += 1
+      continue
+    }
+    valid += 1
+    const x = binIndex(xValue, xAxis)
+    const y = binIndex(yValue, yAxis)
+    const cell = y * xAxis.binCount + x
+    counts[cell] += 1
+    maxCount = Math.max(maxCount, counts[cell])
+  }
+  return {
+    xKey,
+    yKey,
+    xAxis,
+    yAxis,
+    counts,
+    maxCount,
+    valid,
+    missingX,
+    missingY,
+  }
+}
+
+export function buildSelectedBinCounts(
+  data: SessionAttributeData,
+  selectedIndexes: readonly number[],
+  xKey: SessionAttributeKey,
+  yKey: SessionAttributeKey,
+  xAxis: AttributeAxis,
+  yAxis: AttributeAxis,
+): Float64Array {
+  const xColumn = data.columns[xKey]
+  const yColumn = data.columns[yKey]
+  const counts = new Float64Array(xAxis.binCount * yAxis.binCount)
+  for (const recordIndex of selectedIndexes) {
+    const xValue = xColumn.values[recordIndex]
+    const yValue = yColumn.values[recordIndex]
+    if (!Number.isFinite(xValue) || !Number.isFinite(yValue)) {
+      continue
+    }
+    const x = binIndex(xValue, xAxis)
+    const y = binIndex(yValue, yAxis)
+    counts[y * xAxis.binCount + x] += 1
+  }
+  return counts
+}
+
+export function binSessionIndexes(
+  data: SessionAttributeData,
+  xKey: SessionAttributeKey,
+  yKey: SessionAttributeKey,
+  xAxis: AttributeAxis,
+  yAxis: AttributeAxis,
+  targetX: number,
+  targetY: number,
+): number[] {
+  const xColumn = data.columns[xKey]
+  const yColumn = data.columns[yKey]
+  const result: number[] = []
+  for (let index = 0; index < data.records.length; index += 1) {
+    const xValue = xColumn.values[index]
+    const yValue = yColumn.values[index]
+    if (!Number.isFinite(xValue) || !Number.isFinite(yValue)) {
+      continue
+    }
+    if (binIndex(xValue, xAxis) === targetX && binIndex(yValue, yAxis) === targetY) {
+      result.push(index)
+    }
+  }
+  return result
+}
+
+export function sessionsInRegion(
+  data: SessionAttributeData,
+  xKey: SessionAttributeKey,
+  yKey: SessionAttributeKey,
+  xMin: number,
+  xMax: number,
+  yMin: number,
+  yMax: number,
+): number[] {
+  const xColumn = data.columns[xKey]
+  const yColumn = data.columns[yKey]
+  const lowX = Math.min(xMin, xMax)
+  const highX = Math.max(xMin, xMax)
+  const lowY = Math.min(yMin, yMax)
+  const highY = Math.max(yMin, yMax)
+  const result: number[] = []
+  for (let index = 0; index < data.records.length; index += 1) {
+    const xValue = xColumn.values[index]
+    const yValue = yColumn.values[index]
+    if (!Number.isFinite(xValue) || !Number.isFinite(yValue)) {
+      continue
+    }
+    if (xValue >= lowX && xValue <= highX && yValue >= lowY && yValue <= highY) {
+      result.push(index)
+    }
+  }
+  return result
+}
+
+export function densityValue(
+  count: number,
+  valid: number,
+  mode: 'count' | 'proportion',
+): number {
+  if (mode === 'proportion') {
+    return valid > 0 ? count / valid : 0
+  }
+  return count
+}
+
+export function densityFraction(
+  value: number,
+  maxValue: number,
+  scale: 'linear' | 'log',
+): number | null {
+  if (value <= 0 || maxValue <= 0) {
+    return null
+  }
+  if (scale === 'log') {
+    return Math.log1p(value) / Math.log1p(maxValue)
+  }
+  return value / maxValue
+}
+
+export function computeSplatterThreshold(pair: BinnedPair, percentile = 0.9): number {
+  const occupied: number[] = []
+  for (const count of pair.counts) {
+    if (count > 0) {
+      occupied.push(count)
+    }
+  }
+  if (occupied.length === 0) {
+    return 1
+  }
+  occupied.sort((left, right) => left - right)
+  const position = Math.min(
+    occupied.length - 1,
+    Math.max(0, Math.floor(percentile * (occupied.length - 1))),
+  )
+  return Math.max(2, occupied[position])
+}
+
+export function formatDurationSeconds(seconds: number | null): string {
+  if (seconds === null || !Number.isFinite(seconds)) {
+    return 'Not available'
+  }
+  const total = Math.max(0, Math.round(seconds))
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const remainder = total % 60
+  if (hours > 0) {
+    return `${hours}h ${minutes}m ${remainder}s`
+  }
+  if (minutes > 0) {
+    return `${minutes}m ${remainder}s`
+  }
+  return `${remainder}s`
+}
+
+export function formatAttributeValue(
+  definition: SessionAttributeDefinition,
+  value: number | null,
+): string {
+  if (value === null || !Number.isFinite(value)) {
+    return 'Not available'
+  }
+  if (definition.kind === 'rate') {
+    return `${(value * 100).toFixed(1)}%`
+  }
+  if (definition.kind === 'duration') {
+    return formatDurationSeconds(value)
+  }
+  if (definition.integer) {
+    return Math.round(value).toLocaleString()
+  }
+  return value.toFixed(1)
+}
+
+export function formatAxisValue(
+  definition: SessionAttributeDefinition,
+  value: number,
+): string {
+  if (definition.kind === 'rate') {
+    return `${(value * 100).toFixed(0)}%`
+  }
+  if (definition.kind === 'duration') {
+    if (value >= 3600) return `${(value / 3600).toFixed(1)}h`
+    if (value >= 60) return `${(value / 60).toFixed(0)}m`
+    return `${Math.round(value)}s`
+  }
+  if (definition.integer) {
+    return Math.round(value).toLocaleString()
+  }
+  return value.toFixed(1)
+}
+
+export function formatBinRange(
+  axis: AttributeAxis,
+  definition: SessionAttributeDefinition,
+  index: number,
+): string {
+  const { lower, upper } = binBounds(axis, index)
+  if (axis.integer && axis.binWidth === 1) {
+    return formatAxisValue(definition, Math.round(lower))
+  }
+  return `${formatAxisValue(definition, lower)}–${formatAxisValue(definition, upper)}`
+}

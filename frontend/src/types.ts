@@ -234,7 +234,13 @@ export interface PairSuggestion {
   sameStartTarget: boolean
 }
 
-export type AppPage = 'explore' | 'patterns' | 'overview'
+export type AppPage = 'explore' | 'patterns' | 'overview' | 'matrix'
+
+export interface OverviewFocusRequest {
+  articleId?: number | null
+  transition?: { source: number; target: number } | null
+  nonce: number
+}
 
 export interface ArticleOption {
   id: number

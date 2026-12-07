@@ -1,4 +1,4 @@
-﻿import type { GraphEdgeKind, SessionRecord } from '../types.js'
+import type { GraphEdgeKind, SessionRecord } from '../types.js'
 import { parseArticleIds } from './sessionRecords.js'
 
 export type OverviewScope =
@@ -75,7 +75,7 @@ interface NodeAgg {
   backtrackCount: number; revisitCount: number; unfinishedEndpointCount: number;
 }
 
-function reconstruct(record: SessionRecord): { fromId: number; toId: number; kind: GraphEdgeKind }[] {
+export function reconstructTransitions(record: SessionRecord): { fromId: number; toId: number; kind: GraphEdgeKind }[] {
   const articles = parseArticleIds(record.rawStepArticles)
   const kinds = record.rawActionKinds.split('')
   const history: number[] = []
@@ -156,7 +156,7 @@ export function buildOverviewGraph(
       }
     }
     // backtrack/revisit counts from reconstructed events (actual behavior)
-    const events = reconstruct(record)
+    const events = reconstructTransitions(record)
     for (const ev of events) {
       ensure(ev.fromId)
       ensure(ev.toId)
@@ -350,7 +350,7 @@ export function buildArticleRanking(
         n.intermediateVisits += 1
       }
     }
-    const events = reconstruct(record)
+    const events = reconstructTransitions(record)
     for (const ev of events) {
       if (ev.kind === 'back') ensure(ev.fromId).backtrackCount += 1
       if (ev.kind === 'revisit') ensure(ev.toId).revisitCount += 1

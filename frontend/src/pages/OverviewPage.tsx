@@ -5,7 +5,7 @@ import { ArticleSelect } from '../components/ArticleSelect'
 import { articleLabel } from '../lib/sessionRecords'
 import { buildArticleRanking, buildOverviewGraph, edgeMetricValue } from '../lib/overviewGraph'
 import type { Direction, OutcomeFilter, OverviewConfig, OverviewScope, TransitionMetric } from '../lib/overviewGraph'
-import type { ArticleOption, PairCount, QualityCounts, SessionRecord } from '../types'
+import type { ArticleOption, OverviewFocusRequest, PairCount, QualityCounts, SessionRecord } from '../types'
 
 interface Props {
   options: ArticleOption[]
@@ -13,6 +13,7 @@ interface Props {
   pairCounts: PairCount[]
   quality: QualityCounts
   articleOutDegree: Array<number | null>
+  focusRequest?: OverviewFocusRequest | null
 }
 
 interface SimNode extends SimulationNodeDatum { articleId: number; sessionCount: number; visitCount: number }
@@ -41,7 +42,7 @@ const MAX_R = 26
 function nodeR(v: number, max: number): number { return MIN_R + (MAX_R - MIN_R) * Math.sqrt(v / Math.max(1, max)) }
 function edgeW(v: number, max: number): number { return 0.6 + 5.5 * Math.sqrt(v / Math.max(1, max)) }
 
-export function OverviewPage({ options, allRecords, pairCounts, quality, articleOutDegree }: Props) {
+export function OverviewPage({ options, allRecords, pairCounts, quality, articleOutDegree, focusRequest }: Props) {
   const [scope, setScope] = useState<OverviewScope>('global')
   const [selectedArticleId, setSelectedArticleId] = useState<number | null>(null)
   const [direction, setDirection] = useState<Direction>('both')
@@ -49,7 +50,7 @@ export function OverviewPage({ options, allRecords, pairCounts, quality, article
   const [transitionMetric, setTransitionMetric] = useState<TransitionMetric>('sessions')
   const [minTransition, setMinTransition] = useState(10)
   const [maxNodes, setMaxNodes] = useState(80)
-  const [neighborhoodDepth, setNeighborhoodDepth] = useState(1)
+  const neighborhoodDepth = 1
   const [filterPanelOpen, setFilterPanelOpen] = useState(false)
   const [rankingOpen, setRankingOpen] = useState(false)
   const [rankingMetric, setRankingMetric] = useState<RankingMetric>('intermediateVisits')
@@ -96,6 +97,20 @@ export function OverviewPage({ options, allRecords, pairCounts, quality, article
 
   const distinctPairs = pairCounts.length
   const activeSelectionInGraph = selectedArticleId !== null && graph.nodes.some((n) => n.articleId === selectedArticleId)
+
+  useEffect(() => {
+    if (!focusRequest) {
+      return
+    }
+    if (focusRequest.articleId !== undefined) {
+      setSelectedArticleId(focusRequest.articleId ?? null)
+    }
+    if (focusRequest.transition) {
+      setSelectedEdge(`${focusRequest.transition.source}->${focusRequest.transition.target}`)
+    } else {
+      setSelectedEdge(null)
+    }
+  }, [focusRequest])
 
   useEffect(() => {
     const svgEl = svgRef.current
