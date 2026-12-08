@@ -1,11 +1,23 @@
+import { useId, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import type {
   CompareMetricDefinition,
+  CompareMetricKey,
   CompareStepAggregation,
   CompareStepSupport,
   OpportunityChoicePoint,
   StepPoint,
 } from '../lib/compareNavigation'
+import { COMPARE_METRIC_BY_KEY } from '../lib/compareNavigation'
+import {
+  actionRangeContains,
+  actionTicks,
+  fractionToStep,
+  isFullActionDomain,
+  normalizeActionRange,
+  stepToFraction,
+} from '../lib/compareInteraction'
+import type { ActionRange } from '../lib/compareInteraction'
 
 export const GROUP_COLORS = {
   a: '#1f5d87',
@@ -15,6 +27,7 @@ export const GROUP_COLORS = {
 const CHART_WIDTH = 820
 const CHART_HEIGHT = 188
 const MARGIN = { top: 16, right: 16, bottom: 28, left: 54 }
+const PLOT_WIDTH = CHART_WIDTH - MARGIN.left - MARGIN.right
 const SUPPORT_HEIGHT = 116
 const OPPORTUNITY_HEIGHT = 178
 
@@ -29,12 +42,154 @@ function niceCeil(value: number): number {
   return niceFraction * base
 }
 
-function stepX(step: number, maxStep: number): number {
-  const width = CHART_WIDTH - MARGIN.left - MARGIN.right
-  if (maxStep <= 0) {
-    return MARGIN.left + width / 2
+function stepX(step: number, range: ActionRange): number {
+  return MARGIN.left + stepToFraction(step, range) * PLOT_WIDTH
+}
+
+function svgFraction(event: ReactMouseEvent<SVGSVGElement>): number {
+  const rect = event.currentTarget.getBoundingClientRect()
+  const x = ((event.clientX - rect.left) / rect.width) * CHART_WIDTH
+  return PLOT_WIDTH > 0 ? (x - MARGIN.left) / PLOT_WIDTH : 0
+}
+
+interface BrushInteraction {
+  preview: ActionRange | null
+  onMouseDown: (event: ReactMouseEvent<SVGSVGElement>) => void
+  onMouseMove: (event: ReactMouseEvent<SVGSVGElement>) => void
+  onMouseUp: (event: ReactMouseEvent<SVGSVGElement>) => void
+  onMouseLeave: () => void
+  onClick: (event: ReactMouseEvent<SVGSVGElement>) => void
+  onKeyDown: (event: React.KeyboardEvent<SVGSVGElement>) => void
+}
+
+/**
+ * Pointer interaction for action-index charts:
+ * - hover updates linked highlight
+ * - horizontal drag previews an interval and commits it on release (brush-to-zoom)
+ * - click selects a single action index for details
+ * - Escape cancels an active drag
+ * A small pixel threshold distinguishes clicks from drags.
+ */
+function useChartBrush(
+  range: ActionRange,
+  onSelectStep: (step: number) => void,
+  onHoverStep: (step: number | null) => void,
+  onBrush: (range: ActionRange) => void,
+): BrushInteraction {
+  const [preview, setPreview] = useState<ActionRange | null>(null)
+  const anchorRef = useRef<number | null>(null)
+  const pointerStartXRef = useRef<number | null>(null)
+  const draggedRef = useRef(false)
+  const suppressClickRef = useRef(false)
+  const DRAG_THRESHOLD_PX = 4
+
+  function stepAt(event: ReactMouseEvent<SVGSVGElement>): number {
+    return fractionToStep(svgFraction(event), range)
   }
-  return MARGIN.left + (step / maxStep) * width
+
+  function cancelDrag() {
+    anchorRef.current = null
+    pointerStartXRef.current = null
+    draggedRef.current = false
+    suppressClickRef.current = false
+    setPreview(null)
+  }
+
+  function commit(current: number | null): void {
+    const anchor = anchorRef.current
+    anchorRef.current = null
+    pointerStartXRef.current = null
+    if (anchor === null) {
+      setPreview(null)
+      return
+    }
+    const target = current === null ? anchor : current
+    const next = normalizeActionRange(anchor, target, range.end)
+    if (draggedRef.current && next.end > next.start) {
+      onBrush(next)
+      suppressClickRef.current = true
+    }
+    draggedRef.current = false
+    setPreview(null)
+  }
+
+  return {
+    preview,
+    onMouseDown(event) {
+      if (event.button !== 0) return
+      const step = stepAt(event)
+      anchorRef.current = step
+      pointerStartXRef.current = event.clientX
+      draggedRef.current = false
+      suppressClickRef.current = false
+      setPreview({ start: step, end: step })
+      onHoverStep(step)
+    },
+    onMouseMove(event) {
+      const step = stepAt(event)
+      onHoverStep(step)
+      const anchor = anchorRef.current
+      if (anchor !== null) {
+        const startX = pointerStartXRef.current
+        if (startX !== null && Math.abs(event.clientX - startX) >= DRAG_THRESHOLD_PX) {
+          draggedRef.current = true
+        }
+        if (step !== anchor) {
+          // Keep step-level fallback for keyboard-like/very small SVGs.
+          draggedRef.current = draggedRef.current || Math.abs(step - anchor) > 0
+        }
+        setPreview(normalizeActionRange(anchor, step, range.end))
+      }
+    },
+    onMouseUp(event) {
+      commit(stepAt(event))
+    },
+    onMouseLeave() {
+      onHoverStep(null)
+      if (anchorRef.current !== null) {
+        commit(preview ? preview.end : null)
+      }
+    },
+    onClick(event) {
+      if (suppressClickRef.current) {
+        suppressClickRef.current = false
+        return
+      }
+      onSelectStep(stepAt(event))
+    },
+    onKeyDown(event) {
+      if (event.key === 'Escape' && anchorRef.current !== null) {
+        event.preventDefault()
+        cancelDrag()
+      }
+    },
+  }
+}
+
+function BrushRegion({
+  brush = null,
+  range,
+  height,
+}: {
+  brush?: ActionRange | null
+  range: ActionRange
+  height: number
+}) {
+  if (!brush) {
+    return null
+  }
+  const rawLeft = stepX(brush.start, range)
+  const rawRight = stepX(brush.end, range)
+  const left = Math.max(MARGIN.left, Math.min(MARGIN.left + PLOT_WIDTH, rawLeft))
+  const right = Math.max(MARGIN.left, Math.min(MARGIN.left + PLOT_WIDTH, rawRight))
+  const width = Math.max(1, right - left)
+  return (
+    <g pointerEvents="none">
+      <rect x={left} y={MARGIN.top} width={width} height={height} fill="#1f5d87" opacity={0.1} />
+      <line x1={left} x2={left} y1={MARGIN.top} y2={MARGIN.top + height} stroke="#1f5d87" strokeOpacity={0.45} />
+      <line x1={left + width} x2={left + width} y1={MARGIN.top} y2={MARGIN.top + height} stroke="#1f5d87" strokeOpacity={0.45} />
+    </g>
+  )
 }
 
 function valueOf(
@@ -92,7 +247,7 @@ function chartDomain(
 
 function lineSegments(
   points: StepPoint[],
-  maxStep: number,
+  range: ActionRange,
   maximum: number,
   definition: CompareMetricDefinition,
   aggregation: CompareStepAggregation,
@@ -111,7 +266,7 @@ function lineSegments(
       }
       continue
     }
-    current.push(`${stepX(point.step, maxStep)},${y(value)}`)
+    current.push(`${stepX(point.step, range)},${y(value)}`)
   }
   if (current.length > 0) {
     segments.push(`M${current.join('L')}`)
@@ -123,14 +278,28 @@ function ChartAxes({
   maximum,
   ticks,
   unit,
+  yLabel,
 }: {
   maximum: number
   ticks: number[]
   unit: CompareMetricDefinition['unit']
+  yLabel?: string
 }) {
   const height = CHART_HEIGHT - MARGIN.top - MARGIN.bottom
   return (
     <>
+      {yLabel && (
+        <text
+          x={MARGIN.left / 2}
+          y={height / 2}
+          textAnchor="middle"
+          fontSize={10}
+          fill="#7b8a96"
+          transform={`rotate(-90, 0, ${height / 2})`}
+        >
+          {yLabel}
+        </text>
+      )}
       {ticks.map((tick) => {
         const y = MARGIN.top + height - (tick / maximum) * height
         const label = unit === 'share' ? `${Math.round(tick * 100)}%` : String(tick)
@@ -154,31 +323,24 @@ function ChartAxes({
   )
 }
 
-function StepAxis({ maxStep }: { maxStep: number }) {
-  const height = CHART_HEIGHT - MARGIN.top - MARGIN.bottom
-  const tickStep = Math.max(1, Math.ceil(maxStep / 10))
-  const ticks: number[] = []
-  for (let step = 0; step <= maxStep; step += tickStep) {
-    ticks.push(step)
-  }
-  if (ticks[ticks.length - 1] !== maxStep) {
-    ticks.push(maxStep)
-  }
+function StepAxis({ range, height, label }: { range: ActionRange; height: number; label?: string }) {
+  const ticks = actionTicks(range)
+  const baseline = height - MARGIN.bottom
   return (
     <>
       <line
         x1={MARGIN.left}
         x2={CHART_WIDTH - MARGIN.right}
-        y1={MARGIN.top + height}
-        y2={MARGIN.top + height}
+        y1={baseline}
+        y2={baseline}
         stroke="#bcc8d1"
         strokeWidth={1}
       />
       {ticks.map((step) => (
         <text
           key={step}
-          x={stepX(step, maxStep)}
-          y={CHART_HEIGHT - 8}
+          x={stepX(step, range)}
+          y={height - 8}
           textAnchor="middle"
           fontSize={10}
           fill="#5d6d7b"
@@ -188,59 +350,78 @@ function StepAxis({ maxStep }: { maxStep: number }) {
       ))}
       <text
         x={(MARGIN.left + CHART_WIDTH - MARGIN.right) / 2}
-        y={CHART_HEIGHT}
+        y={height}
         textAnchor="middle"
         fontSize={10}
         fill="#7b8a96"
       >
-        action index
+        {label ?? 'navigation step'}
       </text>
     </>
   )
-}
-
-function fromSvgClick(
-  event: ReactMouseEvent<SVGSVGElement>,
-  maxStep: number,
-): number {
-  const rect = event.currentTarget.getBoundingClientRect()
-  const width = CHART_WIDTH - MARGIN.left - MARGIN.right
-  const x = ((event.clientX - rect.left) / rect.width) * CHART_WIDTH
-  const ratio = Math.max(0, Math.min(1, (x - MARGIN.left) / width))
-  return Math.round(ratio * maxStep)
 }
 
 interface CompareLineChartProps {
   definition: CompareMetricDefinition
   pointsA: StepPoint[]
   pointsB: StepPoint[]
-  maxStep: number
+  domain: ActionRange
   aggregation: CompareStepAggregation
   minSupport: number
   selectedStep: number
+  hoveredStep: number | null
   highlightedGroup: 'a' | 'b' | null
+  brush?: ActionRange | null
   onSelectStep: (step: number) => void
+  onHoverStep: (step: number | null) => void
+  onBrush: (range: ActionRange) => void
+  yLabel?: string
+  isFirstClickConnectivity?: boolean
 }
 
 export function CompareLineChart({
   definition,
   pointsA,
   pointsB,
-  maxStep,
+  domain,
   aggregation,
   minSupport,
   selectedStep,
+  hoveredStep,
   highlightedGroup,
+  brush = null,
   onSelectStep,
+  onHoverStep,
+  onBrush,
+  isFirstClickConnectivity,
 }: CompareLineChartProps) {
-  const domain = chartDomain(pointsA, pointsB, definition, aggregation, minSupport)
-  const segmentsA = lineSegments(pointsA, maxStep, domain.maximum, definition, aggregation, minSupport)
-  const segmentsB = lineSegments(pointsB, maxStep, domain.maximum, definition, aggregation, minSupport)
+  const valueDomain = chartDomain(pointsA, pointsB, definition, aggregation, minSupport)
+  const [showInfoTooltip, setShowInfoTooltip] = useState(false)
+  const segmentsA = lineSegments(pointsA, domain, valueDomain.maximum, definition, aggregation, minSupport)
+  const segmentsB = lineSegments(pointsB, domain, valueDomain.maximum, definition, aggregation, minSupport)
   const height = CHART_HEIGHT - MARGIN.top - MARGIN.bottom
-  const y = (value: number) => MARGIN.top + height - (value / domain.maximum) * height
+  const y = (value: number) => MARGIN.top + height - (value / valueDomain.maximum) * height
   const opacityA = highlightedGroup === null || highlightedGroup === 'a' ? 1 : 0.18
   const opacityB = highlightedGroup === null || highlightedGroup === 'b' ? 1 : 0.18
   const aggregationLabel = aggregation === 'median' && definition.supportsMedian ? 'median' : 'mean'
+  const brushInteraction = useChartBrush(domain, onSelectStep, onHoverStep, onBrush)
+  const activeBrush = brushInteraction.preview ?? brush
+  const clipId = `compare-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
+  const showHover = hoveredStep !== null
+    && hoveredStep !== selectedStep
+    && actionRangeContains(domain, hoveredStep)
+  const showSelected = selectedStep > 0 && actionRangeContains(domain, selectedStep)
+
+  const hoveredPointA = pointsA.find((p) => p.step === hoveredStep)
+  const hoveredPointB = pointsB.find((p) => p.step === hoveredStep)
+
+  const formatPointValue = (point: StepPoint | undefined, key: CompareMetricKey): string => {
+    if (!point) return '—'
+    const value = valueOf(point, COMPARE_METRIC_BY_KEY[key], aggregation)
+    const count = point.count.toLocaleString()
+    const formatted = formatValue(definition, value)
+    return `${formatted} (n=${count})`
+  }
 
   function dots(points: StepPoint[], color: string, opacity: number) {
     return points.flatMap((point) => {
@@ -254,7 +435,7 @@ export function CompareLineChart({
       return [
         <circle
           key={`${color}-${point.step}`}
-          cx={stepX(point.step, maxStep)}
+          cx={stepX(point.step, domain)}
           cy={y(value)}
           r={point.step === selectedStep ? 3.4 : 2.4}
           fill={color}
@@ -265,47 +446,139 @@ export function CompareLineChart({
   }
 
   return (
-    <figure className="compare-chart">
+    <figure className="compare-chart" style={{ position: 'relative' }}>
       <figcaption>
         <span>{definition.label}</span>
+        {isFirstClickConnectivity && (
+          <>
+            <span
+              onMouseEnter={() => setShowInfoTooltip(true)}
+              onMouseLeave={() => setShowInfoTooltip(false)}
+              title="Show first-click connectivity explanation"
+              style={{ cursor: 'help', marginLeft: 4, fontWeight: 'bold' }}
+            >
+              ℹ
+            </span>
+            <div
+              className="compare-tooltip"
+              style={{
+                position: 'absolute',
+                left: 'calc(100% + 8px)',
+                top: -4,
+                display: showInfoTooltip ? 'block' : 'none',
+                minWidth: 250,
+                maxWidth: 300,
+              }}
+            >
+              <div>
+                The groups are defined by their first-click connectivity change. Differences in the direction of this change are therefore expected by construction. The magnitude of the change and subsequent navigation behaviour remain relevant for exploration.
+              </div>
+            </div>
+          </>
+        )}
         <small>{aggregationLabel} · {definition.unit}</small>
       </figcaption>
       <svg
         viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
         role="img"
-        aria-label={`${definition.label}, ${aggregationLabel}, Group A and Group B by action index`}
-        onClick={(event) => onSelectStep(fromSvgClick(event, maxStep))}
+        tabIndex={0}
+        aria-label={`${definition.label}, ${aggregationLabel}, Group A and Group B by navigation step. Drag to zoom into an action interval.`}
+        onMouseDown={brushInteraction.onMouseDown}
+        onMouseMove={brushInteraction.onMouseMove}
+        onMouseUp={brushInteraction.onMouseUp}
+        onMouseLeave={brushInteraction.onMouseLeave}
+        onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect()
+          const clickX = event.clientX - rect.left
+          const inPlottingArea = clickX >= MARGIN.left && clickX < MARGIN.left + PLOT_WIDTH
+          if (inPlottingArea) {
+            brushInteraction.onClick(event)
+          }
+        }}
+        onKeyDown={brushInteraction.onKeyDown}
       >
-        <ChartAxes maximum={domain.maximum} ticks={domain.ticks} unit={definition.unit} />
-        <line
-          x1={stepX(selectedStep, maxStep)}
-          x2={stepX(selectedStep, maxStep)}
-          y1={MARGIN.top}
-          y2={MARGIN.top + height}
-          stroke="#95a3ae"
-          strokeDasharray="3 3"
-        />
-        {segmentsA.map((segment) => (
-          <path key={`a-${segment}`} d={segment} fill="none" stroke={GROUP_COLORS.a} strokeWidth={2.2} opacity={opacityA} />
-        ))}
-        {segmentsB.map((segment) => (
-          <path key={`b-${segment}`} d={segment} fill="none" stroke={GROUP_COLORS.b} strokeWidth={2.2} opacity={opacityB} />
-        ))}
-        {dots(pointsA, GROUP_COLORS.a, opacityA)}
-        {dots(pointsB, GROUP_COLORS.b, opacityB)}
-        <StepAxis maxStep={maxStep} />
+        <defs>
+          <clipPath id={clipId}>
+            <rect x={MARGIN.left} y={MARGIN.top} width={PLOT_WIDTH} height={height} />
+          </clipPath>
+        </defs>
+        <ChartAxes maximum={valueDomain.maximum} ticks={valueDomain.ticks} unit={definition.unit} yLabel={definition.shortLabel} />
+        <BrushRegion brush={activeBrush} range={domain} height={height} />
+        {showHover ? (
+          <line
+            x1={stepX(hoveredStep, domain)}
+            x2={stepX(hoveredStep, domain)}
+            y1={MARGIN.top}
+            y2={MARGIN.top + height}
+            stroke="#c7d2db"
+            strokeDasharray="2 3"
+          />
+        ) : null}
+        {showSelected ? (
+          <line
+            x1={stepX(selectedStep, domain)}
+            x2={stepX(selectedStep, domain)}
+            y1={MARGIN.top}
+            y2={MARGIN.top + height}
+            stroke="#6f8292"
+            strokeDasharray="3 3"
+          />
+        ) : null}
+        {showHover && (
+          <div
+            className="compare-tooltip"
+            style={{
+              left: stepX(hoveredStep, domain) - 80,
+              top: 10,
+            }}
+          >
+            <div>
+              {hoveredStep}
+              <br />
+              {definition.label}
+              <br />
+              {aggregationLabel} · {definition.unit}
+            </div>
+            <div>
+              Group A: {formatPointValue(hoveredPointA, definition.key)}<br />
+              Group B: {formatPointValue(hoveredPointB, definition.key)}
+            </div>
+          </div>
+        )}
+        <g clipPath={`url(#${clipId})`}>
+          {segmentsA.map((segment) => (
+            <path key={`a-${segment}`} d={segment} fill="none" stroke={GROUP_COLORS.a} strokeWidth={2.2} opacity={opacityA} />
+          ))}
+          {segmentsB.map((segment) => (
+            <path key={`b-${segment}`} d={segment} fill="none" stroke={GROUP_COLORS.b} strokeWidth={2.2} opacity={opacityB} />
+          ))}
+          {dots(pointsA, GROUP_COLORS.a, opacityA)}
+          {dots(pointsB, GROUP_COLORS.b, opacityB)}
+        </g>
+        <StepAxis range={domain} height={CHART_HEIGHT} />
       </svg>
     </figure>
   )
 }
 
-interface CompareSupportChartProps {
+type SupportMode = 'counts' | 'share'
+
+export interface CompareSupportChartProps {
   support: CompareStepSupport[]
   maxStep: number
   minSupport: number
   selectedStep: number
+  hoveredStep: number | null
   highlightedGroup: 'a' | 'b' | null
+  domain: ActionRange
+  brush?: ActionRange | null
+  zoom: ActionRange | null
+  groupTotalA: number
+  groupTotalB: number
   onSelectStep: (step: number) => void
+  onHoverStep: (step: number | null) => void
+  onBrush: (range: ActionRange) => void
+  yLabel?: string
 }
 
 export function CompareSupportChart({
@@ -313,32 +586,71 @@ export function CompareSupportChart({
   maxStep,
   minSupport,
   selectedStep,
+  hoveredStep,
   highlightedGroup,
+  domain,
+  brush = null,
+  zoom,
+  groupTotalA,
+  groupTotalB,
   onSelectStep,
+  onHoverStep,
+  onBrush,
+  yLabel,
 }: CompareSupportChartProps) {
-  const maximum = niceCeil(Math.max(
-    1,
-    ...support.map((entry) => Math.max(entry.presentA, entry.presentB)),
-  ))
+  const [mode, setMode] = useState<SupportMode>('counts')
+  const shareMode = mode === 'share'
+  const maximum = shareMode
+    ? 1
+    : niceCeil(Math.max(1, ...support.map((entry) => Math.max(entry.presentA, entry.presentB))))
   const height = SUPPORT_HEIGHT - MARGIN.top - MARGIN.bottom
   const y = (value: number) => MARGIN.top + height - (value / maximum) * height
-  const band = Math.max(4, Math.min(20, (CHART_WIDTH - MARGIN.left - MARGIN.right) / Math.max(1, maxStep + 1)))
+  const band = Math.max(4, Math.min(20, PLOT_WIDTH / Math.max(1, maxStep + 1)))
   const barWidth = Math.max(2, band * 0.32)
   const opacityA = highlightedGroup === null || highlightedGroup === 'a' ? 1 : 0.22
   const opacityB = highlightedGroup === null || highlightedGroup === 'b' ? 1 : 0.22
-  const ticks = [0, maximum / 2, maximum]
+  const ticks = shareMode ? [0, 0.5, 1] : [0, maximum / 2, maximum]
+  const brushInteraction = useChartBrush(domain, onSelectStep, onHoverStep, onBrush)
+  const activeBrush = brushInteraction.preview ?? brush
+  const zoomActive = zoom !== null && !isFullActionDomain(zoom, maxStep)
+
+  function shareValue(present: number, total: number): number {
+    return total > 0 ? present / total : 0
+  }
+
+  function barValue(present: number, total: number): number {
+    return shareMode ? shareValue(present, total) : present
+  }
+
+  const hoveredSupportEntry = support.find((entry) => entry.step === hoveredStep)
+  const showHover = hoveredStep !== null
+    && hoveredStep !== selectedStep
+    && actionRangeContains(domain, hoveredStep)
 
   return (
     <figure className="compare-chart compare-support-chart">
       <figcaption>
-        <span>Contributing sessions with an observation at each step</span>
-        <small>counts · metric-specific denominators differ</small>
+        <span>Contributing sessions by navigation step</span>
+        {yLabel && <small>{yLabel}</small>}
+        <span className="compare-overview-meta">
+          <small>{zoomActive ? 'overview · full range' : 'overview'} · {shareMode ? 'share of group' : 'absolute counts'}</small>
+          <span className="compare-overview-toggle" role="group" aria-label="Contributing-session scale">
+            <button type="button" className={mode === 'counts' ? 'is-active' : ''} onClick={() => setMode('counts')} aria-pressed={mode === 'counts'}>Counts</button>
+            <button type="button" className={mode === 'share' ? 'is-active' : ''} onClick={() => setMode('share')} aria-pressed={mode === 'share'}>Share</button>
+          </span>
+        </span>
       </figcaption>
       <svg
         viewBox={`0 0 ${CHART_WIDTH} ${SUPPORT_HEIGHT}`}
         role="img"
-        aria-label="Contributing session counts by action index for Group A and Group B"
-        onClick={(event) => onSelectStep(fromSvgClick(event, maxStep))}
+        tabIndex={0}
+        aria-label="Contributing session counts by navigation step for Group A and Group B. Drag to adjust the zoomed interval."
+        onMouseDown={brushInteraction.onMouseDown}
+        onMouseMove={brushInteraction.onMouseMove}
+        onMouseUp={brushInteraction.onMouseUp}
+        onMouseLeave={brushInteraction.onMouseLeave}
+        onClick={brushInteraction.onClick}
+        onKeyDown={brushInteraction.onKeyDown}
       >
         {ticks.map((tick) => (
           <g key={tick}>
@@ -350,86 +662,97 @@ export function CompareSupportChart({
               stroke="#e3e9ee"
             />
             <text x={MARGIN.left - 8} y={y(tick) + 3} textAnchor="end" fontSize={10} fill="#5d6d7b">
-              {Math.round(tick).toLocaleString()}
+              {shareMode ? `${Math.round(tick * 100)}%` : Math.round(tick).toLocaleString()}
             </text>
           </g>
         ))}
-        <rect
-          x={stepX(selectedStep, maxStep) - band / 2}
-          y={MARGIN.top}
-          width={band}
-          height={height}
-          fill="#1f5d87"
-          opacity={0.07}
-        />
+        {zoomActive ? (
+          <g pointerEvents="none">
+            <rect x={MARGIN.left} y={MARGIN.top} width={Math.max(0, stepX(zoom.start, domain) - MARGIN.left)} height={height} fill="#8a97a2" opacity={0.12} />
+            <rect x={stepX(zoom.end, domain)} y={MARGIN.top} width={Math.max(0, MARGIN.left + PLOT_WIDTH - stepX(zoom.end, domain))} height={height} fill="#8a97a2" opacity={0.12} />
+            <rect x={stepX(zoom.start, domain)} y={MARGIN.top} width={Math.max(1, stepX(zoom.end, domain) - stepX(zoom.start, domain))} height={height} fill="none" stroke="#1f5d87" strokeOpacity={0.5} />
+          </g>
+        ) : null}
+        {hoveredStep !== null && hoveredStep !== selectedStep && actionRangeContains(domain, hoveredStep) ? (
+          <rect x={stepX(hoveredStep, domain) - band / 2} y={MARGIN.top} width={band} height={height} fill="#95a3ae" opacity={0.08} />
+        ) : null}
+        {selectedStep > 0 && actionRangeContains(domain, selectedStep) ? (
+          <rect
+            x={stepX(selectedStep, domain) - band / 2}
+            y={MARGIN.top}
+            width={band}
+            height={height}
+            fill="#1f5d87"
+            opacity={0.07}
+          />
+        ) : null}
+        {showHover && hoveredStep !== null && hoveredSupportEntry && (
+          <div
+            className="compare-tooltip"
+            style={{
+              left: stepX(hoveredStep, domain) - 60,
+              top: 10,
+            }}
+          >
+            <div>
+              Step {hoveredStep}
+              <br />
+              Contributing sessions
+            </div>
+            <div>
+              Group A: {hoveredSupportEntry?.presentA.toLocaleString()} ({Math.round(shareValue(hoveredSupportEntry.presentA, groupTotalA) * 100)}%)<br />
+              Group B: {hoveredSupportEntry?.presentB.toLocaleString()} ({Math.round(shareValue(hoveredSupportEntry.presentB, groupTotalB) * 100)}%)
+            </div>
+          </div>
+        )}
         {support.map((entry) => {
-          const center = stepX(entry.step, maxStep)
+          const center = stepX(entry.step, domain)
+          const valueA = barValue(entry.presentA, groupTotalA)
+          const valueB = barValue(entry.presentB, groupTotalB)
           return (
             <g key={entry.step}>
               <rect
                 x={center - barWidth - 1}
-                y={y(entry.presentA)}
+                y={y(valueA)}
                 width={barWidth}
-                height={Math.max(0, y(0) - y(entry.presentA))}
+                height={Math.max(0, y(0) - y(valueA))}
                 fill={GROUP_COLORS.a}
                 opacity={opacityA}
               />
               <rect
                 x={center + 1}
-                y={y(entry.presentB)}
+                y={y(valueB)}
                 width={barWidth}
-                height={Math.max(0, y(0) - y(entry.presentB))}
+                height={Math.max(0, y(0) - y(valueB))}
                 fill={GROUP_COLORS.b}
                 opacity={opacityB}
               />
             </g>
           )
         })}
-        <line
-          x1={MARGIN.left}
-          x2={CHART_WIDTH - MARGIN.right}
-          y1={y(minSupport)}
-          y2={y(minSupport)}
-          stroke="#7b8a96"
-          strokeDasharray="4 3"
-        />
-        <text
-          x={CHART_WIDTH - MARGIN.right}
-          y={y(minSupport) - 4}
-          textAnchor="end"
-          fontSize={9}
-          fill="#6b7b89"
-        >
-          min support {minSupport}
-        </text>
-        <line
-          x1={MARGIN.left}
-          x2={CHART_WIDTH - MARGIN.right}
-          y1={MARGIN.top + height}
-          y2={MARGIN.top + height}
-          stroke="#bcc8d1"
-        />
-        {support.map((entry) => (
-          <text
-            key={entry.step}
-            x={stepX(entry.step, maxStep)}
-            y={SUPPORT_HEIGHT - 8}
-            textAnchor="middle"
-            fontSize={10}
-            fill="#5d6d7b"
-          >
-            {entry.step}
-          </text>
-        ))}
-        <text
-          x={(MARGIN.left + CHART_WIDTH - MARGIN.right) / 2}
-          y={SUPPORT_HEIGHT}
-          textAnchor="middle"
-          fontSize={10}
-          fill="#7b8a96"
-        >
-          action index
-        </text>
+        <BrushRegion brush={activeBrush} range={domain} height={height} />
+        {!shareMode ? (
+          <>
+            <line
+              x1={MARGIN.left}
+              x2={CHART_WIDTH - MARGIN.right}
+              y1={y(minSupport)}
+              y2={y(minSupport)}
+              stroke="#7b8a96"
+              strokeDasharray="4 3"
+            />
+            <text
+              x={CHART_WIDTH - MARGIN.right}
+              y={y(minSupport) - 4}
+              textAnchor="end"
+              fontSize={9}
+              fill="#6b7b89"
+            >
+              min support {minSupport}
+            </text>
+          </>
+        ) : null}
+        <StepAxis range={domain} height={SUPPORT_HEIGHT} />
       </svg>
     </figure>
   )
@@ -437,18 +760,23 @@ export function CompareSupportChart({
 
 interface CompareOpportunityChartProps {
   points: OpportunityChoicePoint[]
-  maxStep: number
+  domain: ActionRange
   minSupport: number
   selectedStep: number
+  hoveredStep: number | null
   highlightedGroup: 'a' | 'b' | null
+  brush?: ActionRange | null
   onSelectStep: (step: number) => void
+  onHoverStep: (step: number | null) => void
+  onBrush: (range: ActionRange) => void
+  yLabel?: string
 }
 
 function opportunitySegments(
   points: OpportunityChoicePoint[],
   key: 'availableA' | 'observedA' | 'availableB' | 'observedB',
   countKey: 'countA' | 'countB',
-  maxStep: number,
+  range: ActionRange,
   minSupport: number,
 ): string[] {
   const height = OPPORTUNITY_HEIGHT - MARGIN.top - MARGIN.bottom
@@ -464,7 +792,7 @@ function opportunitySegments(
       }
       continue
     }
-    current.push(`${stepX(point.step, maxStep)},${y(value)}`)
+    current.push(`${stepX(point.step, range)},${y(value)}`)
   }
   if (current.length > 0) {
     segments.push(`M${current.join('L')}`)
@@ -474,35 +802,60 @@ function opportunitySegments(
 
 export function CompareOpportunityChart({
   points,
-  maxStep,
+  domain,
   minSupport,
   selectedStep,
+  hoveredStep,
   highlightedGroup,
+  brush = null,
   onSelectStep,
+  onHoverStep,
+  onBrush,
+  yLabel,
 }: CompareOpportunityChartProps) {
   const height = OPPORTUNITY_HEIGHT - MARGIN.top - MARGIN.bottom
   const y = (value: number) => MARGIN.top + height - value * height
   const opacityA = highlightedGroup === null || highlightedGroup === 'a' ? 1 : 0.18
   const opacityB = highlightedGroup === null || highlightedGroup === 'b' ? 1 : 0.18
+  const brushInteraction = useChartBrush(domain, onSelectStep, onHoverStep, onBrush)
+  const activeBrush = brushInteraction.preview ?? brush
+  const clipId = `compare-opp-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   const definitions = [
     { key: 'observedA' as const, countKey: 'countA' as const, color: GROUP_COLORS.a, dash: undefined, opacity: opacityA },
     { key: 'availableA' as const, countKey: 'countA' as const, color: GROUP_COLORS.a, dash: '5 3', opacity: opacityA },
     { key: 'observedB' as const, countKey: 'countB' as const, color: GROUP_COLORS.b, dash: undefined, opacity: opacityB },
     { key: 'availableB' as const, countKey: 'countB' as const, color: GROUP_COLORS.b, dash: '5 3', opacity: opacityB },
   ]
+  const hoveredPointA = points.find((p) => p.step === hoveredStep)
+  const hoveredPointB = points.find((p) => p.step === hoveredStep)
+  const showHover = hoveredStep !== null
+    && hoveredStep !== selectedStep
+    && actionRangeContains(domain, hoveredStep)
 
   return (
     <figure className="compare-chart compare-opportunity-chart">
       <figcaption>
         <span>Available opportunities versus observed forward choices</span>
+        <small>{yLabel}</small>
         <small>solid = observed · dashed = available</small>
       </figcaption>
       <svg
         viewBox={`0 0 ${CHART_WIDTH} ${OPPORTUNITY_HEIGHT}`}
         role="img"
-        aria-label="Observed progress-making forward clicks versus available progress-making hyperlinks at the decision article"
-        onClick={(event) => onSelectStep(fromSvgClick(event, maxStep))}
+        tabIndex={0}
+        aria-label="Observed progress-making forward clicks versus available progress-making hyperlinks at the decision article. Drag to zoom into an action interval."
+        onMouseDown={brushInteraction.onMouseDown}
+        onMouseMove={brushInteraction.onMouseMove}
+        onMouseUp={brushInteraction.onMouseUp}
+        onMouseLeave={brushInteraction.onMouseLeave}
+        onClick={brushInteraction.onClick}
+        onKeyDown={brushInteraction.onKeyDown}
       >
+        <defs>
+          <clipPath id={clipId}>
+            <rect x={MARGIN.left} y={MARGIN.top} width={PLOT_WIDTH} height={height} />
+          </clipPath>
+        </defs>
         {[0, 0.5, 1].map((tick) => (
           <g key={tick}>
             <line
@@ -517,55 +870,55 @@ export function CompareOpportunityChart({
             </text>
           </g>
         ))}
-        <rect
-          x={stepX(selectedStep, maxStep) - 6}
-          y={MARGIN.top}
-          width={12}
-          height={height}
-          fill="#1f5d87"
-          opacity={0.07}
-        />
-        {definitions.map((definition) => (
-          opportunitySegments(points, definition.key, definition.countKey, maxStep, minSupport).map((segment) => (
-            <path
-              key={`${definition.key}-${segment}`}
-              d={segment}
-              fill="none"
-              stroke={definition.color}
-              strokeWidth={definition.dash ? 1.7 : 2.3}
-              strokeDasharray={definition.dash}
-              opacity={definition.opacity}
-            />
-          ))
-        ))}
-        <line
-          x1={MARGIN.left}
-          x2={CHART_WIDTH - MARGIN.right}
-          y1={MARGIN.top + height}
-          y2={MARGIN.top + height}
-          stroke="#bcc8d1"
-        />
-        {points.map((point) => (
-          <text
-            key={point.step}
-            x={stepX(point.step, maxStep)}
-            y={OPPORTUNITY_HEIGHT - 8}
-            textAnchor="middle"
-            fontSize={10}
-            fill="#5d6d7b"
+        <BrushRegion brush={activeBrush} range={domain} height={height} />
+        {showHover ? (
+          <rect x={stepX(hoveredStep, domain) - 6} y={MARGIN.top} width={12} height={height} fill="#95a3ae" opacity={0.08} />
+        ) : null}
+        {selectedStep > 0 && actionRangeContains(domain, selectedStep) ? (
+          <rect
+            x={stepX(selectedStep, domain) - 6}
+            y={MARGIN.top}
+            width={12}
+            height={height}
+            fill="#1f5d87"
+            opacity={0.07}
+          />
+        ) : null}
+        {showHover && hoveredStep !== null && actionRangeContains(domain, hoveredStep) && (
+          <div
+            className="compare-tooltip"
+            style={{
+              left: stepX(hoveredStep, domain) - 80,
+              top: 10,
+            }}
           >
-            {point.step}
-          </text>
-        ))}
-        <text
-          x={(MARGIN.left + CHART_WIDTH - MARGIN.right) / 2}
-          y={OPPORTUNITY_HEIGHT}
-          textAnchor="middle"
-          fontSize={10}
-          fill="#7b8a96"
-        >
-          action index
-        </text>
+            <div>
+              Step {hoveredStep}
+              <br />
+              Available opportunities versus observed forward choices
+            </div>
+            <div>
+              Group A: observed {formatValue(COMPARE_METRIC_BY_KEY.observedProgressShare, hoveredPointA?.observedA ?? null)} / available {formatValue(COMPARE_METRIC_BY_KEY.availableProgressShare, hoveredPointA?.availableA ?? null)}<br />
+              Group B: observed {formatValue(COMPARE_METRIC_BY_KEY.observedProgressShare, hoveredPointB?.observedB ?? null)} / available {formatValue(COMPARE_METRIC_BY_KEY.availableProgressShare, hoveredPointB?.availableB ?? null)}
+            </div>
+          </div>
+        )}
+        <g clipPath={`url(#${clipId})`}>
+          {definitions.map((definition) => (
+            opportunitySegments(points, definition.key, definition.countKey, domain, minSupport).map((segment) => (
+              <path
+                key={`${definition.key}-${segment}`}
+                d={segment}
+                fill="none"
+                stroke={definition.color}
+                strokeWidth={definition.dash ? 1.7 : 2.3}
+                strokeDasharray={definition.dash}
+                opacity={definition.opacity}
+              />
+            ))
+          ))}
+        </g>
+        <StepAxis range={domain} height={OPPORTUNITY_HEIGHT} />
       </svg>
     </figure>
   )

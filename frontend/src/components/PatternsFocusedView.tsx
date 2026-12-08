@@ -181,7 +181,6 @@ export function PatternsFocusedView({
       : null),
     [data, selectedIndexes, viewPair, viewXAxis, viewYAxis, xKey, yKey],
   )
-  const threshold = useMemo(() => (viewPair ? 2 : 0), [viewPair])
   const maxDensity = viewPair
     ? densityValue(viewPair.maxCount, viewPair.valid, densityMode)
     : 0
@@ -285,7 +284,6 @@ export function PatternsFocusedView({
 
     if (display === 'histogram') {
       const histogramData = data.columns[xKey]
-      const maxCount = Math.max(1, histogramData.values.length)
       const barWidth = Math.max(1, geometry.width / histogramData.values.length)
 
       for (let index = 0; index < data.records.length; index += 1) {
@@ -356,14 +354,11 @@ export function PatternsFocusedView({
     } else if (viewPair) {
       const xBins = viewPair.xAxis.binCount
       const yBins = viewPair.yAxis.binCount
-      const showDensity = display === 'binned'
-        ? () => true
-        : (count: number) => count >= threshold
 
       for (let yBin = 0; yBin < yBins; yBin += 1) {
         for (let xBin = 0; xBin < xBins; xBin += 1) {
           const count = viewPair.counts[yBin * xBins + xBin]
-          if (count <= 0 || !showDensity(count)) {
+          if (count <= 0) {
             continue
           }
           const value = densityValue(count, viewPair.valid, densityMode)
@@ -379,30 +374,6 @@ export function PatternsFocusedView({
           const y1 = mapY(yRange.lower)
           context.fillStyle = color(Math.max(0.08, fraction))
           context.fillRect(x0, y0, Math.max(1, x1 - x0 - 0.6), Math.max(1, y1 - y0 - 0.6))
-        }
-      }
-
-      if (display === 'splatter') {
-        context.fillStyle = 'rgba(31, 93, 135, 0.7)'
-        for (let index = 0; index < data.records.length; index += 1) {
-          const xValue = xColumn.values[index]
-          const yValue = yColumn.values[index]
-          if (!Number.isFinite(xValue) || !Number.isFinite(yValue)) {
-            continue
-          }
-          if (xValue < view.x0 || xValue > view.x1 || yValue < view.y0 || yValue > view.y1) {
-            continue
-          }
-          const x = binIndex(xValue, viewPair.xAxis)
-          const y = binIndex(yValue, viewPair.yAxis)
-          if (viewPair.counts[y * xBins + x] >= threshold) {
-            continue
-          }
-          const px = mapX(xValue)
-          const py = mapY(yValue)
-          context.beginPath()
-          context.arc(px, py, 1.9, 0, Math.PI * 2)
-          context.fill()
         }
       }
 
@@ -455,7 +426,6 @@ export function PatternsFocusedView({
     maxDensity,
     selectedBins,
     selectedIndexes,
-    threshold,
     view,
     viewport.height,
     viewport.width,
@@ -784,9 +754,6 @@ export function PatternsFocusedView({
               <strong>{densityMode === 'proportion' ? 'share of plotted sessions' : 'sessions per bin'} ({colorScale} color)</strong>
             </span>
             <span className="pattern-focus-note">
-              {display === 'splatter'
-                ? `Dense bins (>= ${threshold.toLocaleString()} sessions) aggregated; sparse bins show individual points. `
-                : ''}
               {validCount.toLocaleString()} plotted of {data.records.length.toLocaleString()} in scope. {missingNote}.
             </span>
           </>

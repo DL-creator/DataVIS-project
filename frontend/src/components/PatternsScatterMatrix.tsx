@@ -75,6 +75,8 @@ type HoverState =
   }
   | null
 
+type DensityColorScale = ReturnType<typeof scaleSequential<string>>
+
 const MARGIN_LEFT = 136
 const MARGIN_TOP = 58
 const MARGIN_RIGHT = 10
@@ -108,7 +110,7 @@ export function PatternsScatterMatrix({
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const [hover, setHover] = useState<HoverState>(null)
 
-  const color = useMemo(() => scaleSequential(interpolateBlues).domain([0, 1]), [])
+  const color = useMemo(() => scaleSequential<string>(interpolateBlues).domain([0, 1]), [])
 
   const histograms = useMemo(() => {
     const result = {} as Record<SessionAttributeKey, Histogram>
@@ -200,10 +202,7 @@ export function PatternsScatterMatrix({
             y,
             column,
             row,
-            colorScale,
-            densityMode,
             selectedIndexes,
-            color,
           )
         } else if (column === row) {
           // Main diagonal: Histograms
@@ -225,7 +224,7 @@ export function PatternsScatterMatrix({
             continue
           }
           const { pair, selected } = entry
-          const maxValue = pairs.globalMax
+          const maxValue = sharedMax ?? pairs.globalMax
           const binWidth = cellSize / pair.xAxis.binCount
           const binHeight = cellSize / pair.yAxis.binCount
 
@@ -357,7 +356,7 @@ export function PatternsScatterMatrix({
     context.lineWidth = 1
     context.strokeRect(startX + 0.5, startY + 0.5, cellSize * attributes.length - 1, cellSize * attributes.length - 1)
     context.restore()
-  }, [attributes, axes, color, colorScale, densityMode, focusedPair, geometry, histograms, pairs, size.height, size.width, data])
+  }, [attributes, axes, color, colorScale, densityMode, focusedPair, geometry, histograms, pairs, sharedMax, size.height, size.width, data])
 
   function renderPointsCell(
     context: CanvasRenderingContext2D,
@@ -369,10 +368,7 @@ export function PatternsScatterMatrix({
     y: number,
     column: number,
     row: number,
-    colorScale: 'linear' | 'log',
-    densityMode: 'count' | 'proportion',
     selectedIndexes: readonly number[],
-    color: ReturnType<typeof scaleSequential>,
   ): void {
     const xKey = attributes[column]
     const yKey = attributes[row]
@@ -417,7 +413,7 @@ export function PatternsScatterMatrix({
     cellSize: number,
     x: number,
     y: number,
-    color: ReturnType<typeof scaleSequential>,
+    color: DensityColorScale,
   ): void {
     const histogram = histograms[key]
     const maxCount = Math.max(1, histogram.maxCount)
@@ -533,12 +529,6 @@ export function PatternsScatterMatrix({
       }
 
       if (bestIndex >= 0) {
-        const definitionX = SESSION_ATTRIBUTE_BY_KEY[xKey]
-        const definitionY = SESSION_ATTRIBUTE_BY_KEY[yKey]
-        const xRange = [
-          xAxis.min + (bestDistanceSq === Number.MAX_SAFE_INTEGER ? 0 : 0), // placeholder
-          xAxis.min + (bestDistanceSq === Number.MAX_SAFE_INTEGER ? 0 : 0),
-        ]
         setHover({
           kind: 'point',
           clientX: event.clientX,
@@ -649,19 +639,8 @@ export function PatternsScatterMatrix({
   } else if (hover?.kind === 'point') {
     const definitionX = SESSION_ATTRIBUTE_BY_KEY[hover.xKey]
     const definitionY = SESSION_ATTRIBUTE_BY_KEY[hover.yKey]
-    const xAxis = axes[hover.xKey]
-    const yAxis = axes[hover.yKey]
-    const record = data.records[hover.recordIndex]
     const xValue = data.columns[hover.xKey].values[hover.recordIndex]
     const yValue = data.columns[hover.yKey].values[hover.recordIndex]
-    const xRange = [
-      xAxis?.min ?? 0,
-      xAxis?.max ?? 0,
-    ]
-    const yRange = [
-      yAxis?.min ?? 0,
-      yAxis?.max ?? 0,
-    ]
     tooltip = {
       title: `${definitionY.shortLabel} × ${definitionX.shortLabel}`,
       lines: [

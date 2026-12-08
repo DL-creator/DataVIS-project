@@ -8,16 +8,26 @@ import {
   GROUP_COLORS,
 } from '../components/CompareLineChart'
 import {
+  applySharedFilters,
   buildPairSummary,
   buildSequentialComparison,
-  COMPARE_METRICS,
   COMPARE_METRIC_BY_KEY,
   createGroupDefinition,
-  DEFAULT_COMPARE_METRICS,
+  describeSharedFilters,
   GROUP_PRESETS,
-  MAX_COMPARE_METRICS,
+  hubPercentToRatio,
+  hubRatioToPercent,
+  normalizeGroupDefinition,
   prepareCompareGroups,
 } from '../lib/compareNavigation'
+import {
+  clampActionDomain,
+  describeActionDomain,
+  fullActionDomain,
+  isFullActionDomain,
+  normalizeActionRange,
+} from '../lib/compareInteraction'
+import type { ActionRange } from '../lib/compareInteraction'
 import type {
   CompareGroupDefinition,
   CompareGroupPreset,
@@ -45,7 +55,7 @@ interface ComparePageProps {
 
 const DEFAULT_GROUP_A: CompareGroupDefinition = createGroupDefinition('firstClickHigher')
 const DEFAULT_GROUP_B: CompareGroupDefinition = createGroupDefinition('firstClickEqualLower')
-const DEFAULT_DISTANCE = 3
+const DEFAULT_DISTANCE: number | null = null
 const DEFAULT_MIN_SUPPORT = 5
 const DEFAULT_MAX_STEP = 20
 const DEFAULT_PAIR_MIN_SUPPORT = 5
@@ -53,9 +63,7 @@ const DEFAULT_PAIR_MIN_SUPPORT = 5
 type HighlightedGroup = 'a' | 'b' | null
 
 function formatPercent(value: number | null, digits = 0): string {
-  if (value === null || !Number.isFinite(value)) {
-    return '—'
-  }
+  if (value === null || !Number.isFinite(value)) return '—'
   return `${(value * 100).toFixed(digits)}%`
 }
 
@@ -63,14 +71,8 @@ function presetDescription(preset: CompareGroupPreset): string {
   return GROUP_PRESETS.find((entry) => entry.value === preset)?.description ?? ''
 }
 
-function pointValue(
-  point: StepPoint | undefined,
-  key: CompareMetricKey,
-  aggregation: CompareStepAggregation,
-): number | null {
-  if (!point) {
-    return null
-  }
+function pointValue(point: StepPoint | undefined, key: CompareMetricKey, aggregation: CompareStepAggregation): number | null {
+  if (!point) return null
   const definition = COMPARE_METRIC_BY_KEY[key]
   return definition.supportsMedian && aggregation === 'median' ? point.median : point.mean
 }
@@ -78,164 +80,131 @@ function pointValue(
 function groupCaveat(a: CompareGroupDefinition, b: CompareGroupDefinition): string | null {
   const presets = new Set<CompareGroupPreset>([a.preset, b.preset])
   if (presets.has('finished') && presets.has('unfinished')) {
-    return 'Completion status is fixed by this group definition. Differences in completion rates are therefore not empirical findings; focus on the steps before sessions diverge.'
-  }
-  if (presets.has('firstClickHigher') && presets.has('firstClickEqualLower')) {
-    return 'First-step connectivity differences are guaranteed by this group definition and are not themselves a discovery. Focus on subsequent behaviour and outcomes.'
+    return 'Completion is fixed by these definitions; focus on steps before sessions diverge, not on completion as a finding.'
   }
   if (presets.has('shortestRoute') && presets.has('nonShortestRoute')) {
-    return 'Shortest-route status is fixed by this group definition. Completion, excess-step, and remaining-distance differences partly follow from that definition.'
+    return 'Shortest-route status is fixed by definition; completion/excess/remaining-distance differences partly follow from it.'
   }
   if (presets.has('backtracked') && presets.has('noBacktracking')) {
-    return 'Backtracking presence is fixed by this group definition. Back-click rates are therefore partly guaranteed to differ.'
+    return 'Backtracking presence is fixed by definition; back-click differences are partly guaranteed.'
   }
   return null
 }
 
-interface GroupEditorProps {
+function completionStats(records: SessionRecord[]) {
+  const finished = records.filter((r) => r.status === 'finished').length
+  return { total: records.length, finished, completion: records.length > 0 ? finished / records.length : null }
+}
+
+interface GroupControlProps {
   group: 'a' | 'b'
   definition: CompareGroupDefinition
-  matchingCount: number
+  eligibleCount: number
+  completion: number | null
   overlapRemoved: number
   missing: number
   missingLabel: string | null
+  originalTransferred: number | null
+  matchingFilters: number | null
   onChange: (definition: CompareGroupDefinition) => void
 }
 
-function GroupEditor({
-  group,
-  definition,
-  matchingCount,
-  overlapRemoved,
-  missing,
-  missingLabel,
-  onChange,
-}: GroupEditorProps) {
+function GroupControl({
+  group, definition, eligibleCount, completion, overlapRemoved, missing, missingLabel,
+  originalTransferred, matchingFilters, onChange,
+}: GroupControlProps) {
   const color = GROUP_COLORS[group]
-  const isPatternGroup = definition.preset === 'patternsSelection'
-    || definition.preset === 'patternsComplement'
+  const isPatternGroup = definition.preset === 'patternsSelection' || definition.preset === 'patternsComplement'
+
+  function updatePreset(preset: CompareGroupPreset) {
+    const next = createGroupDefinition(preset)
+    // Preserve transferred selection metadata when switching between pattern presets.
+    if ((preset === 'patternsSelection' || preset === 'patternsComplement') && definition.patternSessionIds) {
+      next.patternSessionIds = definition.patternSessionIds
+      next.patternLabel = definition.patternLabel
+    }
+    onChange(next)
+  }
 
   function update(overrides: Partial<CompareGroupDefinition>) {
-    onChange({ ...definition, ...overrides })
+    onChange(normalizeGroupDefinition({ ...definition, ...overrides }))
   }
 
   return (
-    <section
-      className={`compare-group-card compare-group-${group}`}
-      style={{ borderLeftColor: color }}
-      aria-label={`Group ${group.toUpperCase()} definition`}
-    >
-      <div className="compare-group-header">
+    <div className={`compare-group-control compare-group-${group}`} style={{ borderLeftColor: color }}>
+      <div className="compare-group-control-top">
         <span className="compare-group-swatch" style={{ background: color }} aria-hidden="true" />
-        <div>
-          <p className="eyebrow">Group {group.toUpperCase()}</p>
-          <h3>{matchingCount.toLocaleString()} sessions</h3>
-        </div>
+        <span className="compare-group-id">Group {group.toUpperCase()}</span>
+        <label className="compare-inline-select">
+          <span className="visually-hidden">Group {group.toUpperCase()} definition</span>
+          <select value={definition.preset} onChange={(e) => updatePreset(e.target.value as CompareGroupPreset)} aria-label={`Group ${group.toUpperCase()} definition`}>
+            {GROUP_PRESETS.map((preset) => (
+              <option key={preset.value} value={preset.value} title={preset.description}>{preset.label}</option>
+            ))}
+          </select>
+        </label>
+        <span className="compare-group-stats" aria-label={`Group ${group.toUpperCase()} counts`}>
+          <strong>{eligibleCount.toLocaleString()}</strong> sessions {formatPercent(completion)} completion
+        </span>
       </div>
-      <label className="compare-field">
-        <span>Definition</span>
-        <select
-          value={definition.preset}
-          onChange={(event) => update({ preset: event.target.value as CompareGroupPreset })}
-        >
-          {GROUP_PRESETS.map((preset) => (
-            <option key={preset.value} value={preset.value}>{preset.label}</option>
-          ))}
-        </select>
-      </label>
-      <p className="compare-field-hint">{presetDescription(definition.preset)}</p>
-
-      {definition.preset === 'hubQualityHigh' || definition.preset === 'hubQualityLow' ? (
-        <label className="compare-field">
-          <span>Hub-quality threshold</span>
-          <input
-            type="number"
-            min={0}
-            max={1}
-            step={0.05}
-            value={definition.threshold}
-            onChange={(event) => {
-              const next = Number(event.target.value)
-              if (Number.isFinite(next)) {
-                update({ threshold: Math.max(0, Math.min(1, next)) })
-              }
-            }}
-          />
-        </label>
-      ) : null}
-
-      {definition.preset === 'hubQualityRange' ? (
-        <div className="compare-field-row">
-          <label className="compare-field">
-            <span>Minimum</span>
+      <div className="compare-group-control-bottom">
+        <span className="compare-group-desc" title={presetDescription(definition.preset)}>{presetDescription(definition.preset)}</span>
+        {(definition.preset === 'hubQualityHigh' || definition.preset === 'hubQualityLow') ? (
+          <label className="compare-inline-param">
+            <span>Threshold</span>
             <input
-              type="number"
-              min={0}
-              max={1}
-              step={0.05}
-              value={definition.hubMin}
-              onChange={(event) => {
-                const next = Number(event.target.value)
-                if (Number.isFinite(next)) {
-                  update({ hubMin: Math.max(0, Math.min(1, next)) })
-                }
+              type="number" min={0} max={100} step={5}
+              value={hubRatioToPercent(definition.threshold)}
+              onChange={(e) => {
+                const next = Number(e.target.value)
+                if (Number.isFinite(next)) update({ threshold: hubPercentToRatio(Math.max(0, Math.min(100, next))) })
               }}
+              aria-label={`Group ${group.toUpperCase()} hub quality threshold percent`}
             />
+            <span className="compare-param-unit">%</span>
           </label>
-          <label className="compare-field">
-            <span>Maximum</span>
-            <input
-              type="number"
-              min={0}
-              max={1}
-              step={0.05}
-              value={definition.hubMax}
-              onChange={(event) => {
-                const next = Number(event.target.value)
-                if (Number.isFinite(next)) {
-                  update({ hubMax: Math.max(0, Math.min(1, next)) })
-                }
-              }}
-            />
+        ) : null}
+        {definition.preset === 'hubQualityRange' ? (
+          <>
+            <label className="compare-inline-param">
+              <span>Min</span>
+              <input type="number" min={0} max={100} step={5} value={hubRatioToPercent(definition.hubMin)}
+                onChange={(e) => { const next = Number(e.target.value); if (Number.isFinite(next)) update({ hubMin: hubPercentToRatio(Math.max(0, Math.min(100, next))) }) }}
+                aria-label={`Group ${group.toUpperCase()} minimum hub quality percent`} />
+              <span className="compare-param-unit">%</span>
+            </label>
+            <label className="compare-inline-param">
+              <span>Max</span>
+              <input type="number" min={0} max={100} step={5} value={hubRatioToPercent(definition.hubMax)}
+                onChange={(e) => { const next = Number(e.target.value); if (Number.isFinite(next)) update({ hubMax: hubPercentToRatio(Math.max(0, Math.min(100, next))) }) }}
+                aria-label={`Group ${group.toUpperCase()} maximum hub quality percent`} />
+              <span className="compare-param-unit">%</span>
+            </label>
+          </>
+        ) : null}
+        {(definition.preset === 'highEffort' || definition.preset === 'lowEffort') ? (
+          <label className="compare-inline-param">
+            <span>Actions</span>
+            <input type="number" min={0} step={1} value={definition.threshold}
+              onChange={(e) => { const next = Number(e.target.value); if (Number.isFinite(next)) update({ threshold: Math.max(0, Math.round(next)) }) }}
+              aria-label={`Group ${group.toUpperCase()} action threshold`} />
           </label>
-        </div>
-      ) : null}
-
-      {definition.preset === 'highEffort' || definition.preset === 'lowEffort' ? (
-        <label className="compare-field">
-          <span>Actions threshold</span>
-          <input
-            type="number"
-            min={0}
-            step={1}
-            value={definition.threshold}
-            onChange={(event) => {
-              const next = Number(event.target.value)
-              if (Number.isFinite(next)) {
-                update({ threshold: Math.max(0, Math.round(next)) })
-              }
-            }}
-          />
-        </label>
-      ) : null}
-
-      {isPatternGroup ? (
-        <div className="compare-pattern-note">
-          <span>{definition.patternLabel ?? 'No Patterns selection transferred'}</span>
-          <small>{definition.patternSessionIds?.length.toLocaleString() ?? 0} transferred session IDs</small>
-        </div>
-      ) : null}
-
-      <p className="compare-group-meta">
-        {overlapRemoved > 0 ? `${overlapRemoved.toLocaleString()} overlapping sessions removed. ` : ''}
-        {missing > 0
-          ? `${missing.toLocaleString()} sessions lack ${missingLabel ?? 'required values'} and are excluded.`
-          : 'All sessions in scope have the values required by this definition.'}
-      </p>
-    </section>
+        ) : null}
+        {isPatternGroup ? (
+          <span className="compare-pattern-note-inline" title={definition.patternLabel ?? undefined}>
+            {definition.patternLabel ?? 'No Patterns selection transferred'}
+            {originalTransferred !== null ? ` � ${originalTransferred.toLocaleString()} transferred` : ''}
+            {originalTransferred !== null && matchingFilters !== null && matchingFilters !== originalTransferred
+              ? ` � ${matchingFilters.toLocaleString()} match current filters`
+              : ''}
+          </span>
+        ) : null}
+        {overlapRemoved > 0 ? <span className="compare-inline-warning">{overlapRemoved.toLocaleString()} overlap removed</span> : null}
+        {missing > 0 ? <span className="compare-inline-warning">{missing.toLocaleString()} missing {missingLabel ?? 'required values'}</span> : null}
+      </div>
+    </div>
   )
 }
-
 export function ComparePage({
   options,
   records,
@@ -252,533 +221,363 @@ export function ComparePage({
   const [startId, setStartId] = useState<number | null>(null)
   const [targetId, setTargetId] = useState<number | null>(null)
   const [excludeOverlap, setExcludeOverlap] = useState(true)
-  const [metrics, setMetrics] = useState<CompareMetricKey[]>(DEFAULT_COMPARE_METRICS)
   const [aggregation, setAggregation] = useState<CompareStepAggregation>('mean')
   const [minSupport, setMinSupport] = useState(DEFAULT_MIN_SUPPORT)
   const [maxStep, setMaxStep] = useState(DEFAULT_MAX_STEP)
-  const [selectedStep, setSelectedStep] = useState(1)
+  const [selectedStep, setSelectedStep] = useState(0)
+  const [hoveredStep, setHoveredStep] = useState<number | null>(null)
+  const [zoomRange, setZoomRange] = useState<ActionRange | null>(null)
+  const [rangeStartInput, setRangeStartInput] = useState('0')
+  const [rangeEndInput, setRangeEndInput] = useState('20')
   const [highlightedGroup, setHighlightedGroup] = useState<HighlightedGroup>(null)
   const [pairMinSupport, setPairMinSupport] = useState(DEFAULT_PAIR_MIN_SUPPORT)
   const [pairRequireBoth, setPairRequireBoth] = useState(true)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const [pairsOpen, setPairsOpen] = useState(false)
 
   useEffect(() => {
-    if (!selectionTransfer) {
-      return
-    }
+    if (!selectionTransfer) return
     const ids = [...new Set(selectionTransfer.sessionIds)]
-    const patternDefinition = (preset: 'patternsSelection' | 'patternsComplement') => createGroupDefinition(
-      preset,
-      {
-        patternSessionIds: ids,
-        patternLabel: selectionTransfer.label,
-      },
-    )
-    if (selectionTransfer.target === 'a') {
-      setGroupA(patternDefinition('patternsSelection'))
-    } else if (selectionTransfer.target === 'b') {
-      setGroupB(patternDefinition('patternsSelection'))
-    } else {
-      setGroupA(patternDefinition('patternsSelection'))
-      setGroupB(patternDefinition('patternsComplement'))
-    }
-    setSelectedStep(1)
-    setHighlightedGroup(null)
+    const make = (preset: 'patternsSelection' | 'patternsComplement') => createGroupDefinition(preset, {
+      patternSessionIds: ids,
+      patternLabel: selectionTransfer.label,
+    })
+    if (selectionTransfer.target === 'a') setGroupA(make('patternsSelection'))
+    else if (selectionTransfer.target === 'b') setGroupB(make('patternsSelection'))
+    else { setGroupA(make('patternsSelection')); setGroupB(make('patternsComplement')) }
+    // Preserve the transferred selection itself; do not force unrelated filters.
+    setSelectedStep(0)
+    setHoveredStep(null)
+    setZoomRange(null)
   }, [selectionTransfer])
 
-  const sharedFilters = useMemo(
-    () => ({ distance, startId, targetId }),
-    [distance, startId, targetId],
-  )
+  const sharedFilters = useMemo(() => ({ distance, startId, targetId }), [distance, startId, targetId])
   const prepared = useMemo(
     () => prepareCompareGroups(records, groupA, groupB, sharedFilters, excludeOverlap),
     [records, groupA, groupB, sharedFilters, excludeOverlap],
   )
+  const filterImpact = useMemo(() => {
+    const shared = applySharedFilters(records, sharedFilters)
+    const sharedIds = new Set(shared.map((r) => r.id))
+    const count = (ids: string[] | null) => {
+      if (!ids) return null
+      let n = 0
+      for (const id of ids) if (sharedIds.has(id)) n += 1
+      return n
+    }
+    return {
+      aOriginal: groupA.patternSessionIds?.length ?? null,
+      aMatching: count(groupA.patternSessionIds),
+      bOriginal: groupB.patternSessionIds?.length ?? null,
+      bMatching: count(groupB.patternSessionIds),
+    }
+  }, [records, sharedFilters, groupA.patternSessionIds, groupB.patternSessionIds])
+
   const comparison = useMemo(
-    () => buildSequentialComparison(
-      prepared.a.records,
-      prepared.b.records,
-      articleOutDegree,
-      articleInDegree,
-      articleTextWordCount,
-      maxStep,
-    ),
+    () => buildSequentialComparison(prepared.a.records, prepared.b.records, articleOutDegree, articleInDegree, articleTextWordCount, maxStep),
     [prepared, articleOutDegree, articleInDegree, articleTextWordCount, maxStep],
   )
   const pairRows = useMemo(
-    () => buildPairSummary(prepared.a.records, prepared.b.records, {
-      minSupportPerGroup: pairMinSupport,
-      requireBoth: pairRequireBoth,
-      limit: 14,
-    }),
+    () => buildPairSummary(prepared.a.records, prepared.b.records, { minSupportPerGroup: pairMinSupport, requireBoth: pairRequireBoth, limit: 14 }),
     [prepared, pairMinSupport, pairRequireBoth],
   )
 
   const currentStep = Math.min(selectedStep, comparison.maxStep)
-  const stepSupport = comparison.support[currentStep]
-  const opportunityPoint = comparison.opportunityChoice[currentStep]
+  const activeStep = hoveredStep !== null ? Math.min(hoveredStep, comparison.maxStep) : currentStep
+  const stepSupport = comparison.support[activeStep]
+  const opportunityPoint = comparison.opportunityChoice[activeStep]
   const caveat = groupCaveat(groupA, groupB)
+  const isFirstClickConnectivity =
+    groupA.preset === 'firstClickHigher' ||
+    groupA.preset === 'firstClickEqualLower' ||
+    groupB.preset === 'firstClickHigher' ||
+    groupB.preset === 'firstClickEqualLower'
+  const groupAStats = useMemo(() => completionStats(prepared.a.records), [prepared.a.records])
+  const groupBStats = useMemo(() => completionStats(prepared.b.records), [prepared.b.records])
 
-  const groupAStats = useMemo(() => {
-    const finished = prepared.a.records.filter((record) => record.status === 'finished').length
-    return {
-      total: prepared.a.records.length,
-      finished,
-      completion: prepared.a.records.length > 0 ? finished / prepared.a.records.length : null,
-    }
-  }, [prepared.a.records])
-  const groupBStats = useMemo(() => {
-    const finished = prepared.b.records.filter((record) => record.status === 'finished').length
-    return {
-      total: prepared.b.records.length,
-      finished,
-      completion: prepared.b.records.length > 0 ? finished / prepared.b.records.length : null,
-    }
-  }, [prepared.b.records])
+  const fullDomain = fullActionDomain(comparison.maxStep)
+  const domain = clampActionDomain(zoomRange, comparison.maxStep)
+  const zoomed = zoomRange !== null && !isFullActionDomain(domain, comparison.maxStep)
 
-  function toggleMetric(key: CompareMetricKey) {
-    setMetrics((previous) => {
-      if (previous.includes(key)) {
-        return previous.length <= 1 ? previous : previous.filter((entry) => entry !== key)
-      }
-      if (previous.length >= MAX_COMPARE_METRICS) {
-        return previous
-      }
-      return [...previous, key]
-    })
-  }
+  useEffect(() => {
+    setZoomRange((previous) => (previous ? clampActionDomain(previous, comparison.maxStep) : previous))
+  }, [comparison.maxStep])
+
+  useEffect(() => {
+    setRangeStartInput(String(domain.start))
+    setRangeEndInput(String(domain.end))
+  }, [domain.start, domain.end])
 
   function selectStep(step: number) {
-    setSelectedStep(Math.max(0, Math.min(comparison.maxStep, step)))
+    if (step === selectedStep) {
+      setSelectedStep(0)
+    } else {
+      setSelectedStep(Math.max(0, Math.min(comparison.maxStep, step)))
+    }
+  }
+  function applyZoomRange(start: number, end: number) {
+    setZoomRange(normalizeActionRange(start, end, comparison.maxStep))
+  }
+  function handleBrush(range: ActionRange) {
+    applyZoomRange(range.start, range.end)
+  }
+  function resetZoom() { setZoomRange(null) }
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || !zoomed || event.defaultPrevented) return
+      const target = event.target as HTMLElement | null
+      const tag = target?.tagName?.toLowerCase()
+      if (tag === 'input' || tag === 'select' || tag === 'textarea' || target?.isContentEditable) return
+      setZoomRange(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [zoomed])
+  function resetComparison() {
+    setGroupA(DEFAULT_GROUP_A); setGroupB(DEFAULT_GROUP_B); setDistance(DEFAULT_DISTANCE)
+    setStartId(null); setTargetId(null); setExcludeOverlap(true); setAggregation('mean')
+    setMinSupport(DEFAULT_MIN_SUPPORT); setMaxStep(DEFAULT_MAX_STEP); setSelectedStep(0)
+    setHoveredStep(null); setZoomRange(null); setHighlightedGroup(null)
+    setPairMinSupport(DEFAULT_PAIR_MIN_SUPPORT); setPairRequireBoth(true)
   }
 
-  function resetComparison() {
-    setGroupA(DEFAULT_GROUP_A)
-    setGroupB(DEFAULT_GROUP_B)
-    setDistance(DEFAULT_DISTANCE)
-    setStartId(null)
-    setTargetId(null)
-    setExcludeOverlap(true)
-    setMetrics(DEFAULT_COMPARE_METRICS)
-    setAggregation('mean')
-    setMinSupport(DEFAULT_MIN_SUPPORT)
-    setMaxStep(DEFAULT_MAX_STEP)
-    setSelectedStep(1)
-    setHighlightedGroup(null)
-    setPairMinSupport(DEFAULT_PAIR_MIN_SUPPORT)
-    setPairRequireBoth(true)
-  }
+  const hasBothGroups = prepared.a.records.length > 0 && prepared.b.records.length > 0
+  const transferNotice = (filterImpact.aOriginal !== null && filterImpact.aMatching !== null && filterImpact.aMatching !== filterImpact.aOriginal)
+    || (filterImpact.bOriginal !== null && filterImpact.bMatching !== null && filterImpact.bMatching !== filterImpact.bOriginal)
 
   return (
-      <div className="page-layout compare-layout" aria-label="Compare page">
-      <section className="page-intro">
-        <p className="eyebrow">Compare</p>
-        <h1>Compare navigation strategies across action steps</h1>
-        <p>
-          Define two session groups, hold shared filters constant, and inspect when their
-          navigation behaviour, available opportunities, and outcomes diverge.
-        </p>
-      </section>
+        <div className="page-layout compare-layout" aria-label="Compare page">
+          <div className="compare-workspace" onClick={(e) => {
+            const target = e.target as HTMLElement
+            const onChart = target.closest('.compare-chart') !== null
+            const onStepDetails = target.closest('#compare-step-details') !== null
+            if (!onChart && !onStepDetails) {
+              setSelectedStep(0)
+              setHoveredStep(null)
+            }
+          }}>
+        <div className="compare-groups" aria-label="Group definitions">
+          <GroupControl group="a" definition={groupA} eligibleCount={prepared.a.records.length} completion={groupAStats.completion}
+            overlapRemoved={prepared.a.overlapRemoved} missing={prepared.a.missing} missingLabel={prepared.a.missingLabel}
+            originalTransferred={filterImpact.aOriginal} matchingFilters={filterImpact.aMatching}
+            onChange={(d) => setGroupA(normalizeGroupDefinition(d))} />
+          <GroupControl group="b" definition={groupB} eligibleCount={prepared.b.records.length} completion={groupBStats.completion}
+            overlapRemoved={prepared.b.overlapRemoved} missing={prepared.b.missing} missingLabel={prepared.b.missingLabel}
+            originalTransferred={filterImpact.bOriginal} matchingFilters={filterImpact.bMatching}
+            onChange={(d) => setGroupB(normalizeGroupDefinition(d))} />
+        </div>
 
-      <div className="compare-container">
-        <header className="compare-toolbar">
-          <section className="toolbar-controls" aria-label="Group definitions">
-            <div className="toolbar-group">
-              <GroupEditor
-                group="a"
-                definition={groupA}
-                matchingCount={prepared.a.records.length}
-                overlapRemoved={prepared.a.overlapRemoved}
-                missing={prepared.a.missing}
-                missingLabel={prepared.a.missingLabel}
-                onChange={setGroupA}
-              />
-              <GroupEditor
-                group="b"
-                definition={groupB}
-                matchingCount={prepared.b.records.length}
-                overlapRemoved={prepared.b.overlapRemoved}
-                missing={prepared.b.missing}
-                missingLabel={prepared.b.missingLabel}
-                onChange={setGroupB}
-              />
-            </div>
+        <div className="compare-toolbar" aria-label="Shared filters">
+          <label className="compare-toolbar-field">
+            <span>Initial distance</span>
+            <select value={distance === null ? 'any' : String(distance)} onChange={(e) => setDistance(e.target.value === 'any' ? null : Number(e.target.value))}>
+              <option value="any">Any</option>
+              {initialDistances.map((value) => <option key={value} value={value}>{value}</option>)}
+            </select>
+          </label>
+          <div className="compare-toolbar-field compare-toolbar-pair">
+            <ArticleSelect label="Start" options={options} value={startId} onChange={setStartId} placeholder="Any start–target pair" />
+          </div>
+          <div className="compare-toolbar-field compare-toolbar-pair">
+            <ArticleSelect label="Target" options={options} value={targetId} onChange={setTargetId} placeholder="Any start–target pair" />
+          </div>
+          <div className="compare-toolbar-actions">
+            <button type="button" className="text-button" onClick={() => setSettingsOpen((v) => !v)} aria-expanded={settingsOpen} aria-controls="compare-settings">Settings</button>
+            <button type="button" className="text-button" onClick={() => setDetailsOpen((v) => !v)} aria-expanded={detailsOpen} aria-controls="compare-step-details">Step details</button>
             <button type="button" className="text-button" onClick={resetComparison}>Reset</button>
-          </section>
+          </div>
+          <div className="compare-toolbar-status">
+            <span className="compare-status-pill" title={describeSharedFilters(sharedFilters)}>{describeSharedFilters(sharedFilters)}</span>
+            {prepared.overview.overlap > 0 ? (
+              <span className={`compare-status-pill ${excludeOverlap ? 'is-neutral' : 'is-warning'}`}>
+                {prepared.overview.overlap.toLocaleString()} overlap {excludeOverlap ? 'excluded' : 'kept (not independent)'}
+              </span>
+            ) : null}
+            {transferNotice ? <span className="compare-status-pill is-warning">Transferred selection is restricted by current filters</span> : null}
+            {!hasBothGroups ? <span className="compare-status-pill is-warning">Two-group comparison unavailable</span> : null}
+          </div>
+        </div>
 
-          <section className="toolbar-controls" aria-label="Shared filters">
-            <label className="compare-field">
-              <span>Initial shortest-path distance</span>
-              <select
-                value={distance === null ? 'any' : String(distance)}
-                onChange={(event) => {
-                  setDistance(event.target.value === 'any' ? null : Number(event.target.value))
-                }}
-              >
-                <option value="any">Any distance</option>
-                {initialDistances.map((value) => (
-                  <option key={value} value={value}>{value}</option>
-                ))}
+        {settingsOpen ? (
+          <div id="compare-settings" className="compare-settings" aria-label="Comparison settings">
+            <label className="compare-inline-param">
+              <span>Min contributing sessions</span>
+              <input type="number" min={1} step={1} value={minSupport} onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n)) setMinSupport(Math.max(1, Math.round(n))) }} />
+            </label>
+            <label className="compare-inline-param">
+              <span>Max action index</span>
+              <input type="number" min={0} step={1} value={maxStep} onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n)) setMaxStep(Math.max(0, Math.round(n))) }} />
+            </label>
+            <label className="compare-inline-param">
+              <span>Aggregation</span>
+              <select value={aggregation} onChange={(e) => setAggregation(e.target.value as CompareStepAggregation)}>
+                <option value="mean">Mean</option>
+                <option value="median">Median (numeric metrics)</option>
               </select>
             </label>
-            <div className="compare-pair-fields">
-              <ArticleSelect
-                label="Start article"
-                options={options}
-                value={startId}
-                onChange={setStartId}
-                placeholder="Any start…"
-              />
-              <ArticleSelect
-                label="Target article"
-                options={options}
-                value={targetId}
-                onChange={setTargetId}
-                placeholder="Any target…"
-              />
-            </div>
-            <p className="compare-field-hint">
-              {startId === null || targetId === null
-                ? 'Set both articles to restrict the comparison to one start–target pair.'
-                : `Pair filter: ${articleLabel(options, startId)} → ${articleLabel(options, targetId)}.`}
-            </p>
-            {startId !== null || targetId !== null ? (
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => { setStartId(null); setTargetId(null) }}
-              >
-                Clear pair filter
-              </button>
-            ) : null}
-            <label className="compare-toggle">
-              <input
-                type="checkbox"
-                checked={excludeOverlap}
-                onChange={(event) => setExcludeOverlap(event.target.checked)}
-              />
-              <span>Remove overlapping sessions from both groups</span>
+            <label className="compare-toggle compare-toggle-inline">
+              <input type="checkbox" checked={excludeOverlap} onChange={(e) => setExcludeOverlap(e.target.checked)} />
+              <span>Exclude overlap between groups</span>
             </label>
-            <p className="compare-field-hint">
-              Overlap is computed after definitions and shared filters. When not removed, groups are
-              not independent; the overview reports the overlap explicitly.
-            </p>
-          </section>
-        </header>
+            <span className="compare-settings-note">Shared filters apply to both groups. Min support affects chart display, not group membership.</span>
+          </div>
+        ) : null}
 
-        <main className="compare-workspace">
-          <section className="compare-results">
-          <section className="panel compare-overview" aria-label="Comparison overview">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Overview</p>
-                <h2>What is being compared?</h2>
-              </div>
-              <span className="badge">{prepared.overview.sharedFiltered.toLocaleString()} shared-filtered sessions</span>
+        <section id="compare-step-details" className="compare-details-panel" aria-label="Step details">
+          <div className="compare-details-header">
+            <div>
+              <strong>Step details</strong>
+              <span className="compare-details-sub">Step {activeStep}{activeStep === 0 ? ' (start)' : ''}{hoveredStep !== null && hoveredStep !== currentStep ? ' (hover)' : ' (selected)'}</span>
             </div>
-            <div className="compare-overview-grid">
-              <div className="compare-overview-card compare-group-a">
-                <span className="compare-group-swatch" style={{ background: GROUP_COLORS.a }} aria-hidden="true" />
-                <div>
-                  <strong>Group A · {groupAStats.total.toLocaleString()} sessions</strong>
-                  <span>{prepared.a.description}</span>
-                  <small>{groupAStats.finished.toLocaleString()} finished · {formatPercent(groupAStats.completion)} completion</small>
-                </div>
-              </div>
-              <div className="compare-overview-card compare-group-b">
-                <span className="compare-group-swatch" style={{ background: GROUP_COLORS.b }} aria-hidden="true" />
-                <div>
-                  <strong>Group B · {groupBStats.total.toLocaleString()} sessions</strong>
-                  <span>{prepared.b.description}</span>
-                  <small>{groupBStats.finished.toLocaleString()} finished · {formatPercent(groupBStats.completion)} completion</small>
-                </div>
-              </div>
+            <div className="compare-details-actions">
+              <button type="button" className="text-button" onClick={() => selectStep(currentStep - 1)} disabled={currentStep <= 0}>Prev</button>
+              <button type="button" className="text-button" onClick={() => selectStep(currentStep + 1)} disabled={currentStep >= comparison.maxStep}>Next</button>
+              <button type="button" className="text-button" onClick={() => { setSelectedStep(0); setHoveredStep(null) }}>Clear selection</button>
+              <button type="button" className="text-button" onClick={() => setDetailsOpen((v) => !v)} aria-expanded={detailsOpen}>{detailsOpen ? 'Hide table' : 'Show table'}</button>
             </div>
-            <dl className="compare-summary-list">
-              <div>
-                <dt>Shared filters</dt>
-                <dd>{prepared.overview.sharedFiltersDescription}</dd>
-              </div>
-              <div>
-                <dt>Group overlap</dt>
-                <dd>
-                  {prepared.overview.overlap.toLocaleString()} sessions
-                  {prepared.overview.overlap > 0
-                    ? excludeOverlap ? ' (removed from both groups)' : ' (kept in both; groups are not independent)'
-                    : ''}
-                </dd>
-              </div>
-              <div>
-                <dt>Contributing cohort</dt>
-                <dd>
-                  Sessions end at different steps; counts are shown per step rather than padded with
-                  artificial zeros or carried forward.
-                </dd>
-              </div>
-            </dl>
-            {caveat ? <p className="compare-warning">{caveat}</p> : null}
-            {prepared.a.records.length === 0 || prepared.b.records.length === 0 ? (
-              <p className="empty-state">
-                One group is empty after the current definition and shared filters. Adjust the groups or
-                filters to compare supported observations.
-              </p>
-            ) : null}
-          </section>
+          </div>
+          {detailsOpen ? (
+            <div className="metric-table-scroll">
+              <table className="metric-table compare-step-table">
+                <thead><tr><th scope="col">Measure</th><th scope="col">Group A</th><th scope="col">Group B</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Sessions present</th><td>{stepSupport?.presentA.toLocaleString() ?? '—'}</td><td>{stepSupport?.presentB.toLocaleString() ?? '—'}</td></tr>
+                  <tr><th scope="row">Forward/revisit decisions</th><td>{stepSupport?.decisionsA.toLocaleString() ?? '—'}</td><td>{stepSupport?.decisionsB.toLocaleString() ?? '—'}</td></tr>
+                  <tr><th scope="row">Known distance change</th><td>{stepSupport?.observedKnownA.toLocaleString() ?? '—'}</td><td>{stepSupport?.observedKnownB.toLocaleString() ?? '—'}</td></tr>
+                  <tr><th scope="row">Opportunity data</th><td>{stepSupport?.opportunityKnownA.toLocaleString() ?? '—'}</td><td>{stepSupport?.opportunityKnownB.toLocaleString() ?? '—'}</td></tr>
+                  {(['remainingDistance', 'outDegree', 'observedProgressShare', 'backtrackRate', 'availableProgressShare'] as CompareMetricKey[]).map((key) => {
+                    const def = COMPARE_METRIC_BY_KEY[key]
+                    const pointA = comparison.series[key].a[activeStep]
+                    const pointB = comparison.series[key].b[activeStep]
+                    return (
+                      <tr key={key}>
+                        <th scope="row">{def.shortLabel}</th>
+                        <td>{formatChartValue(def, pointValue(pointA, key, aggregation))}<small className="compare-cell-support"> n={pointA?.count.toLocaleString() ?? 0}</small></td>
+                        <td>{formatChartValue(def, pointValue(pointB, key, aggregation))}<small className="compare-cell-support"> n={pointB?.count.toLocaleString() ?? 0}</small></td>
+                      </tr>
+                    )
+                  })}
+                  <tr>
+                    <th scope="row">Observed/available (compatible)</th>
+                    <td>{formatChartValue(COMPARE_METRIC_BY_KEY.observedProgressShare, opportunityPoint?.observedA ?? null)} / {formatChartValue(COMPARE_METRIC_BY_KEY.availableProgressShare, opportunityPoint?.availableA ?? null)}<small className="compare-cell-support"> n={opportunityPoint?.countA.toLocaleString() ?? 0}</small></td>
+                    <td>{formatChartValue(COMPARE_METRIC_BY_KEY.observedProgressShare, opportunityPoint?.observedB ?? null)} / {formatChartValue(COMPARE_METRIC_BY_KEY.availableProgressShare, opportunityPoint?.availableB ?? null)}<small className="compare-cell-support"> n={opportunityPoint?.countB.toLocaleString() ?? 0}</small></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="compare-step-summary">
+<span>A: {stepSupport?.presentA.toLocaleString() ?? '—'} present</span>
+<span>B: {stepSupport?.presentB.toLocaleString() ?? '—'} present</span>
+              <span>Remaining: {formatChartValue(COMPARE_METRIC_BY_KEY.remainingDistance, pointValue(comparison.series.remainingDistance.a[activeStep], 'remainingDistance', aggregation))} / {formatChartValue(COMPARE_METRIC_BY_KEY.remainingDistance, pointValue(comparison.series.remainingDistance.b[activeStep], 'remainingDistance', aggregation))}</span>
+              <span>Out-degree: {formatChartValue(COMPARE_METRIC_BY_KEY.outDegree, pointValue(comparison.series.outDegree.a[activeStep], 'outDegree', aggregation))} / {formatChartValue(COMPARE_METRIC_BY_KEY.outDegree, pointValue(comparison.series.outDegree.b[activeStep], 'outDegree', aggregation))}</span>
+              <span>Backtrack: {formatChartValue(COMPARE_METRIC_BY_KEY.backtrackRate, pointValue(comparison.series.backtrackRate.a[activeStep], 'backtrackRate', aggregation))} / {formatChartValue(COMPARE_METRIC_BY_KEY.backtrackRate, pointValue(comparison.series.backtrackRate.b[activeStep], 'backtrackRate', aggregation))}</span>
+            </div>
+          )}
+        </section>
 
-          <section className="panel compare-sequential" aria-labelledby="compare-sequential-title">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Sequential comparison</p>
-                <h2 id="compare-sequential-title">Strategy trajectories by action index</h2>
-              </div>
-              <div className="compare-legend" aria-label="Group legend">
-                <span><i style={{ background: GROUP_COLORS.a }} />Group A</span>
-                <span><i style={{ background: GROUP_COLORS.b }} />Group B</span>
-              </div>
-            </div>
-            <div className="compare-step-controls">
-              <button type="button" onClick={() => selectStep(0)}>Start</button>
-              <button type="button" onClick={() => selectStep(currentStep - 1)} disabled={currentStep <= 0}>− Step</button>
-              <input
-                type="range"
-                min={0}
-                max={comparison.maxStep}
-                step={1}
-                value={currentStep}
-                aria-label="Selected action index"
-                onChange={(event) => selectStep(Number(event.target.value))}
-              />
-              <button type="button" onClick={() => selectStep(currentStep + 1)} disabled={currentStep >= comparison.maxStep}>Step +</button>
-              <span className="compare-step-readout">
-                Action index <strong>{currentStep}</strong>
-                {currentStep === 0 ? ' · starting article' : ` · ${stepSupport?.presentA ?? 0} A / ${stepSupport?.presentB ?? 0} B present`}
-              </span>
-            </div>
-            <p className="compare-field-hint">
-              Action index 0 is the starting article and contains no navigation action. The step range
-              ends at the last action with data. Click a chart or use the slider to inspect a step.
-            </p>
-            <div className="compare-chart-grid">
-              {metrics.map((key) => {
-                const definition = COMPARE_METRIC_BY_KEY[key]
-                const series = comparison.series[key]
-                return (
-                  <CompareLineChart
-                    key={key}
-                    definition={definition}
-                    pointsA={series.a}
-                    pointsB={series.b}
-                    maxStep={comparison.maxStep}
-                    aggregation={aggregation}
-                    minSupport={minSupport}
-                    selectedStep={currentStep}
-                    highlightedGroup={highlightedGroup}
-                    onSelectStep={selectStep}
-                  />
-                )
-              })}
-            </div>
-            <CompareSupportChart
-              support={comparison.support}
-              maxStep={comparison.maxStep}
-              minSupport={minSupport}
-              selectedStep={currentStep}
-              highlightedGroup={highlightedGroup}
-              onSelectStep={selectStep}
-            />
-            <div className="compare-step-inspector" aria-label={`Values at action index ${currentStep}`}>
-              <div className="compare-step-inspector-heading">
-                <h3>Action index {currentStep}{currentStep === 0 ? ' · starting article' : ''}</h3>
-                <span className="compare-field-hint">Metric-specific contributing counts</span>
-              </div>
-              <div className="metric-table-scroll">
-                <table className="metric-table compare-step-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Measure</th>
-                      <th scope="col">Group A</th>
-                      <th scope="col">Group B</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <th scope="row">Sessions present at step</th>
-                      <td>{stepSupport?.presentA.toLocaleString() ?? '—'}</td>
-                      <td>{stepSupport?.presentB.toLocaleString() ?? '—'}</td>
-                    </tr>
-                    <tr>
-                      <th scope="row">Forward/revisit decisions</th>
-                      <td>{stepSupport?.decisionsA.toLocaleString() ?? '—'}</td>
-                      <td>{stepSupport?.decisionsB.toLocaleString() ?? '—'}</td>
-                    </tr>
-                    <tr>
-                      <th scope="row">Decisions with known distance change</th>
-                      <td>{stepSupport?.observedKnownA.toLocaleString() ?? '—'}</td>
-                      <td>{stepSupport?.observedKnownB.toLocaleString() ?? '—'}</td>
-                    </tr>
-                    <tr>
-                      <th scope="row">Decisions with opportunity data</th>
-                      <td>{stepSupport?.opportunityKnownA.toLocaleString() ?? '—'}</td>
-                      <td>{stepSupport?.opportunityKnownB.toLocaleString() ?? '—'}</td>
-                    </tr>
-                    {metrics.map((key) => {
-                      const definition = COMPARE_METRIC_BY_KEY[key]
-                      const pointA = comparison.series[key].a[currentStep]
-                      const pointB = comparison.series[key].b[currentStep]
-                      return (
-                        <tr key={key}>
-                          <th scope="row">{definition.shortLabel}</th>
-                          <td>
-                            {formatChartValue(definition, pointValue(pointA, key, aggregation))}
-                            <small className="compare-cell-support"> n={pointA?.count.toLocaleString() ?? 0}</small>
-                          </td>
-                          <td>
-                            {formatChartValue(definition, pointValue(pointB, key, aggregation))}
-                            <small className="compare-cell-support"> n={pointB?.count.toLocaleString() ?? 0}</small>
-                          </td>
-                        </tr>
-                      )
-                    })}
-                    <tr>
-                      <th scope="row">Available progress share</th>
-                      <td>
-                        {formatChartValue(COMPARE_METRIC_BY_KEY.availableProgressShare, opportunityPoint?.availableA ?? null)}
-                        <small className="compare-cell-support"> n={opportunityPoint?.countA.toLocaleString() ?? 0}</small>
-                      </td>
-                      <td>
-                        {formatChartValue(COMPARE_METRIC_BY_KEY.availableProgressShare, opportunityPoint?.availableB ?? null)}
-                        <small className="compare-cell-support"> n={opportunityPoint?.countB.toLocaleString() ?? 0}</small>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-            <p className="footnote">
-              Points with fewer than {minSupport.toLocaleString()} contributing sessions are omitted and
-              lines break rather than connect unsupported observations. Missing distances are excluded,
-              not zero-filled. Finished sessions necessarily reach zero remaining distance at their final
-              action; that drop is an outcome, not a discovery. Later steps may describe a different subset
-              of sessions.
-            </p>
-          </section>
+        {!hasBothGroups ? (
+          <p className="compare-inline-caveat is-warning" role="status">
+            {prepared.a.records.length === 0 && prepared.b.records.length === 0
+              ? 'Both groups are empty after definitions and shared filters. Adjust thresholds or filters.'
+              : prepared.a.records.length === 0
+                ? 'Group A is empty after definitions and shared filters. A two-group comparison is unavailable; adjust Group A or filters.'
+                : 'Group B is empty after definitions and shared filters. A two-group comparison is unavailable; adjust Group B or filters.'}
+          </p>
+        ) : null}
 
-          <section className="panel compare-opportunity" aria-labelledby="compare-opportunity-title">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Opportunity versus choice</p>
-                <h2 id="compare-opportunity-title">Did players choose progress-making links more often than available?</h2>
-              </div>
-              <span className="badge">Compatible decisions only</span>
-            </div>
-            <CompareOpportunityChart
-              points={comparison.opportunityChoice}
-              maxStep={comparison.maxStep}
-              minSupport={minSupport}
-              selectedStep={currentStep}
-              highlightedGroup={highlightedGroup}
-              onSelectStep={selectStep}
-            />
-            <p className="footnote">
-              Available opportunities are the share of outgoing hyperlinks at the decision article whose
-              shortest-path distance to the target is smaller than that article&apos;s remaining distance.
-              Observed choices are the share of actual forward/revisit clicks that reduce the remaining
-              distance. Both are calculated only for decisions where the distance before and after the
-              click is known and the decision article has outgoing links with known distances. Unreachable
-              neighbours remain in the denominator but never count as progress. The comparison does not
-              assume that players knew shortest-path distances or that all links were equally visible.
-            </p>
-          </section>
+                <div className="compare-zoom-bar" aria-label="Action-index zoom">
+          <span className="compare-zoom-status">
+            {zoomed ? `Zoomed to ${describeActionDomain(domain)}` : `Full range 0-${comparison.maxStep}`}
+            <span className="compare-zoom-sep">·</span>
+            <span>Drag in any chart to zoom; drag in overview to adjust viewport.</span>
+          </span>
+          <div className="compare-zoom-actions">
+            <label className="compare-inline-param compare-inline-param-compact">
+              <span>Start</span>
+              <input type="number" min={0} max={comparison.maxStep} value={rangeStartInput}
+                onChange={(e) => setRangeStartInput(e.target.value)}
+                onBlur={() => { const n = Number(rangeStartInput); if (Number.isFinite(n)) applyZoomRange(n, Number(rangeEndInput)) }}
+                onKeyDown={(e) => { if (e.key === 'Enter') { const n = Number(rangeStartInput); if (Number.isFinite(n)) applyZoomRange(n, Number(rangeEndInput)) } }}
+                aria-label="Zoom start action index" />
+            </label>
+            <label className="compare-inline-param compare-inline-param-compact">
+              <span>End</span>
+              <input type="number" min={0} max={comparison.maxStep} value={rangeEndInput}
+                onChange={(e) => setRangeEndInput(e.target.value)}
+                onBlur={() => { const n = Number(rangeEndInput); if (Number.isFinite(n)) applyZoomRange(Number(rangeStartInput), n) }}
+                onKeyDown={(e) => { if (e.key === 'Enter') { const n = Number(rangeEndInput); if (Number.isFinite(n)) applyZoomRange(Number(rangeStartInput), n) } }}
+                aria-label="Zoom end action index" />
+            </label>
+            <button type="button" className="text-button" onClick={resetZoom} disabled={!zoomed}>Reset zoom</button>
+          </div>
+        </div>
 
-          <section className="panel compare-pairs" aria-labelledby="compare-pairs-title">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Task summaries</p>
-                <h2 id="compare-pairs-title">Start–target pairs in the comparison</h2>
-              </div>
-              <div className="compare-pair-controls">
-                <label className="compare-inline-field">
-                  <span>Min support per group</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={500}
-                    value={pairMinSupport}
-                    onChange={(event) => {
-                      const next = Number(event.target.value)
-                      if (Number.isFinite(next)) {
-                        setPairMinSupport(Math.max(1, Math.min(500, Math.round(next))))
-                      }
-                    }}
-                  />
-                </label>
-                <label className="compare-toggle">
-                  <input
-                    type="checkbox"
-                    checked={pairRequireBoth}
-                    onChange={(event) => setPairRequireBoth(event.target.checked)}
-                  />
-                  <span>Require both groups</span>
-                </label>
-              </div>
+        <div className="compare-primary-grid" aria-label="Primary comparison charts">
+          <CompareLineChart definition={COMPARE_METRIC_BY_KEY.remainingDistance} pointsA={comparison.series.remainingDistance.a} pointsB={comparison.series.remainingDistance.b}
+            domain={domain} aggregation={aggregation} minSupport={minSupport} selectedStep={currentStep} hoveredStep={hoveredStep}
+            highlightedGroup={highlightedGroup} onSelectStep={selectStep} onHoverStep={setHoveredStep} onBrush={handleBrush} yLabel="Remaining distance (links)" />
+          <CompareLineChart definition={COMPARE_METRIC_BY_KEY.outDegree} pointsA={comparison.series.outDegree.a} pointsB={comparison.series.outDegree.b}
+            domain={domain} aggregation={aggregation} minSupport={minSupport} selectedStep={currentStep} hoveredStep={hoveredStep}
+            highlightedGroup={highlightedGroup} onSelectStep={selectStep} onHoverStep={setHoveredStep} onBrush={handleBrush} yLabel="Outgoing links"
+            isFirstClickConnectivity={isFirstClickConnectivity} />
+          <CompareOpportunityChart points={comparison.opportunityChoice} domain={domain} minSupport={minSupport}
+            selectedStep={currentStep} hoveredStep={hoveredStep} highlightedGroup={highlightedGroup}
+            onSelectStep={selectStep} onHoverStep={setHoveredStep} onBrush={handleBrush} yLabel="Progress-making links / clicks (%)" />
+          <CompareLineChart definition={COMPARE_METRIC_BY_KEY.backtrackRate} pointsA={comparison.series.backtrackRate.a} pointsB={comparison.series.backtrackRate.b}
+            domain={domain} aggregation={aggregation} minSupport={minSupport} selectedStep={currentStep} hoveredStep={hoveredStep}
+            highlightedGroup={highlightedGroup} onSelectStep={selectStep} onHoverStep={setHoveredStep} onBrush={handleBrush} yLabel="Back clicks (%)" />
+        </div>
+
+        <CompareSupportChart support={comparison.support} maxStep={comparison.maxStep} minSupport={minSupport}
+          domain={fullDomain} zoom={domain} groupTotalA={prepared.a.records.length} groupTotalB={prepared.b.records.length}
+          selectedStep={currentStep} hoveredStep={hoveredStep} highlightedGroup={highlightedGroup}
+          onSelectStep={selectStep} onHoverStep={setHoveredStep} onBrush={handleBrush} yLabel="Sessions" />
+
+      
+
+        <section className="compare-details-panel" aria-label="Start-target pair summaries">
+          <div className="compare-details-header">
+            <div>
+              <strong>Start–target pairs</strong>
+              <span className="compare-details-sub">Open a concrete task in Explore</span>
             </div>
-            {pairRows.length === 0 ? (
-              <p className="empty-state">
-                No start–target pair meets the current support requirement. Lower the minimum support
-                or relax the shared filters.
-              </p>
+            <div className="compare-details-actions">
+              <label className="compare-inline-param compare-inline-param-compact">
+                <span>Min/group</span>
+                <input type="number" min={1} max={500} value={pairMinSupport} onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n)) setPairMinSupport(Math.max(1, Math.min(500, Math.round(n)))) }} />
+              </label>
+              <label className="compare-toggle compare-toggle-inline"><input type="checkbox" checked={pairRequireBoth} onChange={(e) => setPairRequireBoth(e.target.checked)} /><span>Require both</span></label>
+              <button type="button" className="text-button" onClick={() => setPairsOpen((v) => !v)} aria-expanded={pairsOpen}>{pairsOpen ? 'Hide' : 'Show'}</button>
+            </div>
+          </div>
+          {pairsOpen ? (
+            pairRows.length === 0 ? (
+              <p className="compare-empty-inline">No start → target pair meets the current support/filter settings.</p>
             ) : (
               <div className="metric-table-scroll">
                 <table className="metric-table compare-pair-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Start → target</th>
-                      <th scope="col">Distance</th>
-                      <th scope="col">A n</th>
-                      <th scope="col">B n</th>
-                      <th scope="col">A completion</th>
-                      <th scope="col">B completion</th>
-                      <th scope="col">A progress</th>
-                      <th scope="col">B progress</th>
-                      <th scope="col"><span className="visually-hidden">Open</span></th>
-                    </tr>
-                  </thead>
+                  <thead><tr><th scope="col">Start → target</th><th scope="col">Dist.</th><th scope="col">A n</th><th scope="col">B n</th><th scope="col">A completion</th><th scope="col">B completion</th><th scope="col"><span className="visually-hidden">Open</span></th></tr></thead>
                   <tbody>
                     {pairRows.map((row) => (
                       <tr key={row.key}>
-                        <th scope="row">
-                          {articleLabel(options, row.start)} → {articleLabel(options, row.target)}
-                        </th>
-                        <td>{row.initialDistance ?? '—'}</td>
+                        <th scope="row">{articleLabel(options, row.start)} → {articleLabel(options, row.target)}</th>
+                        <td>{row.initialDistance ?? '�'}</td>
                         <td>{row.aCount.toLocaleString()}</td>
                         <td>{row.bCount.toLocaleString()}</td>
                         <td>{formatPercent(row.aCompletion)}</td>
                         <td>{formatPercent(row.bCompletion)}</td>
-                        <td>{formatPercent(row.aProgress)}</td>
-                        <td>{formatPercent(row.bProgress)}</td>
-                        <td>
-                          <button
-                            type="button"
-                            className="link-button"
-                            onClick={() => onOpenPairInExplore(row.start, row.target)}
-                          >
-                            Explore
-                          </button>
-                        </td>
+                        <td><button type="button" className="link-button" onClick={() => onOpenPairInExplore(row.start, row.target)}>Explore</button></td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            )}
-            <p className="footnote">
-              Pairs are sorted by combined support only, not by an unexplained interestingness score.
-              Completion and progress differences are descriptive; they are not causal effects and may
-              partly follow from the group definitions. Progress is the mean session-level share of
-              progress-making forward clicks. Use Explore to inspect the concrete routes and alternatives.
-            </p>
-          </section>
+            )
+          ) : <p className="compare-empty-inline">{pairRows.length.toLocaleString()} eligible pairs. Open to inspect and jump to Explore.</p>}
         </section>
-      </main>
       </div>
     </div>
   )

@@ -34,6 +34,13 @@ export interface CompareSharedFilters {
   targetId: number | null
 }
 
+export interface CompareFilterImpact {
+  originalTransferredA: number | null
+  originalTransferredB: number | null
+  matchingSharedA: number | null
+  matchingSharedB: number | null
+}
+
 export interface CompareGroupDiagnostics {
   records: SessionRecord[]
   matchedBeforeOverlap: number
@@ -210,9 +217,11 @@ export function createGroupDefinition(
   preset: CompareGroupPreset,
   overrides: Partial<CompareGroupDefinition> = {},
 ): CompareGroupDefinition {
+  const isHub = preset === 'hubQualityHigh' || preset === 'hubQualityLow' || preset === 'hubQualityRange'
+  const isEffort = preset === 'highEffort' || preset === 'lowEffort'
   return {
     preset,
-    threshold: preset.startsWith('hub') ? 0.5 : 5,
+    threshold: isHub ? 0.5 : isEffort ? 5 : 0.5,
     hubMin: 0,
     hubMax: 1,
     patternSessionIds: null,
@@ -221,14 +230,45 @@ export function createGroupDefinition(
   }
 }
 
+export function normalizeGroupDefinition(
+  definition: CompareGroupDefinition,
+): CompareGroupDefinition {
+  const base = createGroupDefinition(definition.preset)
+  const isPattern = definition.preset === 'patternsSelection' || definition.preset === 'patternsComplement'
+  const isHubPoint = definition.preset === 'hubQualityHigh' || definition.preset === 'hubQualityLow'
+  const isHubRange = definition.preset === 'hubQualityRange'
+  const isEffort = definition.preset === 'highEffort' || definition.preset === 'lowEffort'
+  const threshold = Number.isFinite(definition.threshold) ? definition.threshold : base.threshold
+  return {
+    ...base,
+    threshold: isHubPoint
+      ? (threshold >= 0 && threshold <= 1 ? threshold : base.threshold)
+      : isEffort
+        ? (threshold >= 0 ? Math.round(threshold) : base.threshold)
+        : base.threshold,
+    hubMin: isHubRange && Number.isFinite(definition.hubMin) ? Math.max(0, Math.min(1, definition.hubMin)) : base.hubMin,
+    hubMax: isHubRange && Number.isFinite(definition.hubMax) ? Math.max(0, Math.min(1, definition.hubMax)) : base.hubMax,
+    patternSessionIds: isPattern ? (definition.patternSessionIds ?? null) : null,
+    patternLabel: isPattern ? (definition.patternLabel ?? null) : null,
+  }
+}
+
+export function hubRatioToPercent(value: number): number {
+  return Math.round(value * 100)
+}
+
+export function hubPercentToRatio(value: number): number {
+  return Math.max(0, Math.min(1, value / 100))
+}
+
 export function describeGroupDefinition(definition: CompareGroupDefinition): string {
   const preset = GROUP_PRESETS.find((item) => item.value === definition.preset)
   const base = preset?.label ?? definition.preset
   if (definition.preset === 'hubQualityHigh' || definition.preset === 'hubQualityLow') {
-    return `${base} (threshold ${definition.threshold.toFixed(2)})`
+    return `${base} (threshold ${hubRatioToPercent(definition.threshold)}%)`
   }
   if (definition.preset === 'hubQualityRange') {
-    return `${base} [${definition.hubMin.toFixed(2)}, ${definition.hubMax.toFixed(2)}]`
+    return `${base} [${hubRatioToPercent(definition.hubMin)}%, ${hubRatioToPercent(definition.hubMax)}%]`
   }
   if (definition.preset === 'highEffort' || definition.preset === 'lowEffort') {
     return `${base} (${definition.threshold} actions)`

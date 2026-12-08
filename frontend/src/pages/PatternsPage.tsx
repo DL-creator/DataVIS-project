@@ -15,7 +15,6 @@ import {
   filterRecordsByOutcome,
   MAX_PATTERN_ATTRIBUTES,
   MIN_PATTERN_ATTRIBUTES,
-  SESSION_ATTRIBUTES,
   SESSION_ATTRIBUTE_BY_KEY,
 } from '../lib/sessionAttributes'
 import type {
@@ -23,7 +22,6 @@ import type {
   AttributeDomain,
   PatternColorScale,
   PatternDensityMode,
-  PatternRepresentation,
   SessionAttributeData,
   SessionAttributeKey,
   SessionOutcomeFilter,
@@ -64,7 +62,7 @@ export const PRIMARY_PATTERN_ATTRIBUTE_KEYS: SessionAttributeKey[] = [
   'firstClickProgress',
   'progressMakingClickShare',
 ]
-const CATEGORY_LABELS: Record<SessionAttributeKey, string> = {
+const CATEGORY_LABELS: Partial<Record<SessionAttributeKey, string>> = {
   'actions': 'Navigation behaviour',
   'uniqueArticles': 'Navigation behaviour',
   'duration': 'Navigation behaviour',
@@ -111,7 +109,7 @@ function parseBound(value: string): number | null {
   return Number.isFinite(next) ? Math.max(0, Math.round(next)) : null
 }
 
-export function PatternsPage({ options, records, articleOutDegree, articleOutLinks, articleTextWordCount, onSendSessionToExplore, onSendSessionToCompare, onTransferSelectionToCompare }: PatternsPageProps) {
+export function PatternsPage({ options, records, articleOutDegree, articleOutLinks, articleTextWordCount, onSendSessionToExplore, onTransferSelectionToCompare }: PatternsPageProps) {
   // 'split' shows finished and unfinished sessions side by side; the other values show one matrix.
   const [outcomeView, setOutcomeView] = useState<'split' | SessionOutcomeFilter>('split')
   const splitView = outcomeView === 'split'
@@ -121,7 +119,7 @@ export function PatternsPage({ options, records, articleOutDegree, articleOutLin
   const [focusedOutcome, setFocusedOutcome] = useState<'finished' | 'unfinished' | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set<string>())
   const [filterToSelection, setFilterToSelection] = useState(false)
-  const [display, setDisplay] = useState<'binned'>('binned')
+  const [display, setDisplay] = useState<'standard' | 'binned' | 'histogram'>('binned')
   const [colorScale, setColorScale] = useState<PatternColorScale>('log')
   const [densityMode, setDensityMode] = useState<PatternDensityMode>('count')
   const [binCount, setBinCount] = useState(DEFAULT_BIN_COUNT)
@@ -213,6 +211,16 @@ export function PatternsPage({ options, records, articleOutDegree, articleOutLin
   const selectedIndexes = useMemo(() => selectionIndexes(data, selectedIds), [data, selectedIds])
   const finishedIndexes = useMemo(() => selectionIndexes(finishedData, selectedIds), [finishedData, selectedIds])
   const unfinishedIndexes = useMemo(() => selectionIndexes(unfinishedData, selectedIds), [unfinishedData, selectedIds])
+  const focusedData = focusedOutcome === 'finished'
+    ? finishedData ?? data
+    : focusedOutcome === 'unfinished'
+      ? unfinishedData ?? data
+      : data
+  const focusedSelectedIndexes = focusedOutcome === 'finished' && finishedData
+    ? finishedIndexes
+    : focusedOutcome === 'unfinished' && unfinishedData
+      ? unfinishedIndexes
+      : selectedIndexes
 
   const selectedIdList = useMemo(() => [...selectedIds], [selectedIds])
 
@@ -244,11 +252,7 @@ export function PatternsPage({ options, records, articleOutDegree, articleOutLin
   const matrixSize = useMemo(() => {
     const count = Math.max(1, attributes.length)
     const isFocused = !!focusedPair
-    const effectiveFocusedOutcome = focusedOutcome ?? (splitView ? 'all' : outcomeView)
     const panelCount = isFocused ? 1 : (splitView ? 2 : 1)
-    const outcomeDataKey = effectiveFocusedOutcome === 'finished' ? 'finished' : effectiveFocusedOutcome === 'unfinished' ? 'unfinished' : 'all'
-    const hasOutcomeData = effectiveFocusedOutcome !== null && outcomeDataKey === 'finished' ? finishedData !== null : 
-                          effectiveFocusedOutcome !== null && outcomeDataKey === 'unfinished' ? unfinishedData !== null : true
     const widthBudget = Math.max(280, (matrixViewport.width - 4 - (panelCount - 1) * SPLIT_GAP) / panelCount)
     const heightBudget = Math.max(280, matrixViewport.height - 4 - (splitView ? SPLIT_TITLE_HEIGHT : 0))
     const cell = Math.floor(Math.max(44, Math.min(
@@ -260,7 +264,7 @@ export function PatternsPage({ options, records, articleOutDegree, articleOutLin
       height: MATRIX_OUTER_HEIGHT + cell * count,
       cell,
     }
-  }, [attributes.length, matrixViewport.height, matrixViewport.width, splitView, focusedPair, focusedOutcome, finishedData, unfinishedData])
+  }, [attributes.length, matrixViewport.height, matrixViewport.width, splitView, focusedPair])
 
   const clippedAttributes = attributes.filter((key) => domains[key].clipped)
 
@@ -560,7 +564,6 @@ export function PatternsPage({ options, records, articleOutDegree, articleOutLin
                   }
                   const category = CATEGORY_LABELS[key]
                   const prevKey = PRIMARY_PATTERN_ATTRIBUTE_KEYS[index - 1]
-                  const nextKey = PRIMARY_PATTERN_ATTRIBUTE_KEYS[index + 1]
                   const categoryChange = index === 0 || CATEGORY_LABELS[prevKey] !== category
                   if (categoryChange) {
                     return (
@@ -685,9 +688,10 @@ export function PatternsPage({ options, records, articleOutDegree, articleOutLin
           >
   {focusedPair ? (
     // Show only the focused outcome's SPLOM, expanded to fill left panel
-    renderMatrix(focusedOutcome === 'finished' ? 'Finished' : 'Unfinished',
-      focusedOutcome === 'finished' ? finishedData : unfinishedData,
-      focusedOutcome === 'finished' ? finishedIndexes : unfinishedIndexes,
+    renderMatrix(
+      focusedOutcome === 'finished' ? 'Finished' : focusedOutcome === 'unfinished' ? 'Unfinished' : null,
+      focusedData,
+      focusedSelectedIndexes,
       setMatrixMax,
       focusedOutcome)
   ) : splitView && finishedData && unfinishedData ? (
@@ -707,9 +711,9 @@ export function PatternsPage({ options, records, articleOutDegree, articleOutLin
             <div className="panel-heading">
               <div>
                 <h2>
-                  {SESSION_ATTRIBUTE_BY_KEY[effectiveFocusedPair.y].label}
+                  {SESSION_ATTRIBUTE_BY_KEY[focusedPair.y].label}
                   {' × '}
-                  {SESSION_ATTRIBUTE_BY_KEY[effectiveFocusedPair.x].label}
+                  {SESSION_ATTRIBUTE_BY_KEY[focusedPair.x].label}
                 </h2>
               </div>
               <div className="heading-actions">
@@ -732,12 +736,12 @@ export function PatternsPage({ options, records, articleOutDegree, articleOutLin
               </p>
             ) : null}
             <PatternsFocusedView
-              data={focusedOutcome === 'finished' ? finishedData : focusedOutcome === 'unfinished' ? unfinishedData : data}
-              xKey={effectiveFocusedPair.x}
-              yKey={effectiveFocusedPair.y}
-              baseXAxis={axes[effectiveFocusedPair.x]}
-              baseYAxis={axes[effectiveFocusedPair.y]}
-              selectedIndexes={focusedOutcome === 'finished' ? finishedIndexes : focusedOutcome === 'unfinished' ? unfinishedIndexes : selectedIndexes}
+              data={focusedData}
+              xKey={focusedPair.x}
+              yKey={focusedPair.y}
+              baseXAxis={axes[focusedPair.x]}
+              baseYAxis={axes[focusedPair.y]}
+              selectedIndexes={focusedSelectedIndexes}
               display={display}
               densityMode={densityMode}
               colorScale={colorScale}
