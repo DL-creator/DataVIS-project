@@ -5405,3 +5405,53 @@ summary:focus-visible {
     overflow: visible;
   }
 }
+
+
+/* ==========================================================================
+   Patterns: final pass
+   - one filter row with a real min-max range (no stacked inputs)
+   - legend lives in the empty upper triangle of the matrix when it fits
+   ========================================================================== */
+
+.patterns-page { gap: 10px; }
+.patterns-controls { padding-bottom: 10px; }
+.patterns-controls-row { align-items: flex-end; gap: 8px 16px; }
+
+.patterns-select-article { flex: 1 1 200px; min-width: 180px; }
+.patterns-select-article select { width: 100%; min-width: 0; }
+
+.patterns-range { display: flex; align-items: center; gap: 6px; color: #6b7b89; font-size: 0.78rem; }
+.patterns-controls .patterns-range input[type="number"] { width: 64px; min-width: 0; }
+
+.patterns-controls-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.patterns-controls-actions .pattern-scope {
+  margin-right: 8px;
+  color: #536575;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.patterns-selection-note { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0 0; color: #536575; font-size: 0.74rem; }
+
+.patterns-matrix-stage { position: relative; flex: 0 0 auto; }
+
+.patterns-matrix-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.patterns-matrix-legend-title { color: #3f5263; font-weight: 600; }
+.patterns-matrix-legend-bar { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Patterns: finished vs unfinished side by side */
+.patterns-matrix-area.is-split { gap: 12px; overflow: auto; }
+.patterns-matrix-column { display: flex; flex: 0 0 auto; flex-direction: column; gap: 4px; min-width: 0; }
+.patterns-matrix-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  height: 22px;
+  margin: 0;
+  color: #1e2a36;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+.patterns-matrix-title span { color: #6b7b89; font-size: 0.72rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.patterns-matrix-legend { flex: 0 0 auto; }

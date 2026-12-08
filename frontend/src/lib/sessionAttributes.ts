@@ -75,36 +75,12 @@ export const SESSION_ATTRIBUTES: SessionAttributeDefinition[] = [
     getValue: (record) => Math.max(0, record.rawLength - 1),
   },
   {
-    key: 'forwardClicks',
-    label: 'Forward article clicks',
-    shortLabel: 'Forward clicks',
-    description: 'Article selections that are not back clicks, including repeated selections of already visited articles. Derived as navigation actions minus back clicks.',
-    unit: 'clicks', kind: 'count', integer: true, requiresFinished: false,
-    getValue: (record) => Math.max(0, record.rawLength - 1 - record.backClicks),
-  },
-  {
-    key: 'backClicks',
-    label: 'Back clicks',
-    shortLabel: 'Back clicks',
-    description: 'Number of recorded browser back-button actions. A back click is not counted as a revisit.',
-    unit: 'clicks', kind: 'count', integer: true, requiresFinished: false,
-    getValue: (record) => record.backClicks,
-  },
-  {
     key: 'uniqueArticles',
     label: 'Unique visited articles',
     shortLabel: 'Unique articles',
     description: 'Distinct articles in the reconstructed effective path, including the starting article. Derived as effective path length minus effective revisits.',
     unit: 'articles', kind: 'count', integer: true, requiresFinished: false,
     getValue: (record) => record.effectiveLength - record.effectiveRevisits,
-  },
-  {
-    key: 'revisits',
-    label: 'Revisits',
-    shortLabel: 'Revisits',
-    description: 'Reconstructed visits to an article already present in the effective path. A back click is not a revisit.',
-    unit: 'revisits', kind: 'count', integer: true, requiresFinished: false,
-    getValue: (record) => record.effectiveRevisits,
   },
   {
     key: 'duration',
@@ -161,21 +137,6 @@ export const SESSION_ATTRIBUTES: SessionAttributeDefinition[] = [
     },
   },
   {
-    key: 'firstClickOutDegree',
-    label: 'First-click article out-degree',
-    shortLabel: 'First-click degree',
-    description: 'Distinct directed hyperlinks available from the first chosen article (first forward/revisit click). Missing when there is no first click or out-degree is unavailable.',
-    unit: 'links', kind: 'count', integer: true, requiresFinished: false,
-    getValue: (record, context) => {
-      const pre = record.firstClickOutDegree
-      if (typeof pre === 'number' && Number.isFinite(pre)) return pre
-      const id = firstClickArticle(record)
-      if (id === null) return null
-      const d = context?.articleOutDegree[id]
-      return typeof d === 'number' && Number.isFinite(d) ? d : null
-    },
-  },
-  {
     key: 'firstClickOutDegreeChange',
     label: 'First-click out-degree change',
     shortLabel: 'Degree change',
@@ -208,14 +169,6 @@ export const SESSION_ATTRIBUTES: SessionAttributeDefinition[] = [
     getValue: (record) => (typeof record.meanVisitedOutDegree === 'number' && Number.isFinite(record.meanVisitedOutDegree) ? record.meanVisitedOutDegree : null),
   },
   {
-    key: 'maxVisitedOutDegree',
-    label: 'Maximum visited article out-degree',
-    shortLabel: 'Max visited degree',
-    description: 'Maximum out-degree among articles in the effective path. Missing when no article degrees are available.',
-    unit: 'links', kind: 'count', integer: true, requiresFinished: false,
-    getValue: (record) => (typeof record.maxVisitedOutDegree === 'number' && Number.isFinite(record.maxVisitedOutDegree) ? record.maxVisitedOutDegree : null),
-  },
-  {
     key: 'meanVisitedWordCount',
     label: 'Mean visited article word count',
     shortLabel: 'Mean words',
@@ -238,22 +191,6 @@ export const SESSION_ATTRIBUTES: SessionAttributeDefinition[] = [
     description: 'Share of forward/revisit clicks that reduce remaining shortest-path distance to target. Denominator is forward/revisit clicks with known before/after distances. Missing when denominator is zero.',
     unit: 'share', kind: 'rate', integer: false, requiresFinished: false,
     getValue: (record) => (typeof record.progressMakingClickShare === 'number' && Number.isFinite(record.progressMakingClickShare) ? record.progressMakingClickShare : null),
-  },
-  {
-    key: 'distancePreservingClickShare',
-    label: 'Distance-preserving click share',
-    shortLabel: 'Preserve share',
-    description: 'Share of forward/revisit clicks that keep remaining shortest-path distance unchanged. Missing when denominator is zero.',
-    unit: 'share', kind: 'rate', integer: false, requiresFinished: false,
-    getValue: (record) => (typeof record.distancePreservingClickShare === 'number' && Number.isFinite(record.distancePreservingClickShare) ? record.distancePreservingClickShare : null),
-  },
-  {
-    key: 'distanceIncreasingClickShare',
-    label: 'Distance-increasing click share',
-    shortLabel: 'Regress share',
-    description: 'Share of forward/revisit clicks that increase remaining shortest-path distance. Missing when denominator is zero.',
-    unit: 'share', kind: 'rate', integer: false, requiresFinished: false,
-    getValue: (record) => (typeof record.distanceIncreasingClickShare === 'number' && Number.isFinite(record.distanceIncreasingClickShare) ? record.distanceIncreasingClickShare : null),
   },
 ]
 
@@ -375,6 +312,22 @@ export function computeAttributeDomain(
   }
   const dataMin = column.min
   const dataMax = column.max
+
+  // For rate (bounded proportion) attributes, use a fixed [0, 1] domain
+  // to provide consistent and interpretable scales independent of outlier sensitivity.
+  if (column.definition.kind === 'rate') {
+    return {
+      min: 0,
+      max: 1,
+      dataMin: null,
+      dataMax: null,
+      clipped: false,
+      quantile,
+      clippedLow: 0,
+      clippedHigh: 0,
+    }
+  }
+
   const valid: number[] = []
   for (const value of column.values) {
     if (Number.isFinite(value)) {

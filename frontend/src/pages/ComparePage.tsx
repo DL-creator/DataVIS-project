@@ -369,7 +369,7 @@ export function ComparePage({
   }
 
   return (
-    <div className="page-layout compare-layout" aria-label="Compare page">
+      <div className="page-layout compare-layout" aria-label="Compare page">
       <section className="page-intro">
         <p className="eyebrow">Compare</p>
         <h1>Compare navigation strategies across action steps</h1>
@@ -379,43 +379,33 @@ export function ComparePage({
         </p>
       </section>
 
-      <div className="compare-dashboard">
-        <aside className="compare-sidebar">
-          <section className="panel compare-controls-panel" aria-label="Group definitions">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Groups</p>
-                <h2>Two comparison groups</h2>
-              </div>
-              <button type="button" className="text-button" onClick={resetComparison}>Reset</button>
+      <div className="compare-container">
+        <header className="compare-toolbar">
+          <section className="toolbar-controls" aria-label="Group definitions">
+            <div className="toolbar-group">
+              <GroupEditor
+                group="a"
+                definition={groupA}
+                matchingCount={prepared.a.records.length}
+                overlapRemoved={prepared.a.overlapRemoved}
+                missing={prepared.a.missing}
+                missingLabel={prepared.a.missingLabel}
+                onChange={setGroupA}
+              />
+              <GroupEditor
+                group="b"
+                definition={groupB}
+                matchingCount={prepared.b.records.length}
+                overlapRemoved={prepared.b.overlapRemoved}
+                missing={prepared.b.missing}
+                missingLabel={prepared.b.missingLabel}
+                onChange={setGroupB}
+              />
             </div>
-            <GroupEditor
-              group="a"
-              definition={groupA}
-              matchingCount={prepared.a.records.length}
-              overlapRemoved={prepared.a.overlapRemoved}
-              missing={prepared.a.missing}
-              missingLabel={prepared.a.missingLabel}
-              onChange={setGroupA}
-            />
-            <GroupEditor
-              group="b"
-              definition={groupB}
-              matchingCount={prepared.b.records.length}
-              overlapRemoved={prepared.b.overlapRemoved}
-              missing={prepared.b.missing}
-              missingLabel={prepared.b.missingLabel}
-              onChange={setGroupB}
-            />
+            <button type="button" className="text-button" onClick={resetComparison}>Reset</button>
           </section>
 
-          <section className="panel compare-controls-panel" aria-label="Shared filters">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Shared filters</p>
-                <h2>Applied to both groups</h2>
-              </div>
-            </div>
+          <section className="toolbar-controls" aria-label="Shared filters">
             <label className="compare-field">
               <span>Initial shortest-path distance</span>
               <select
@@ -473,111 +463,10 @@ export function ComparePage({
               not independent; the overview reports the overlap explicitly.
             </p>
           </section>
+        </header>
 
-          <section className="panel compare-controls-panel" aria-label="Display controls">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Display</p>
-                <h2>Metrics and aggregation</h2>
-              </div>
-            </div>
-            <p className="compare-field-title">Displayed metrics ({metrics.length}/{MAX_COMPARE_METRICS})</p>
-            <div className="compare-metric-options">
-              {COMPARE_METRICS.map((definition) => {
-                const checked = metrics.includes(definition.key)
-                const disabled = !checked && metrics.length >= MAX_COMPARE_METRICS
-                return (
-                  <label key={definition.key} className="compare-toggle">
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      disabled={disabled || (checked && metrics.length <= 1)}
-                      onChange={() => toggleMetric(definition.key)}
-                    />
-                    <span>{definition.label}</span>
-                  </label>
-                )
-              })}
-            </div>
-            <div className="segmented-control compare-segmented" role="group" aria-label="Step aggregation">
-              <button
-                type="button"
-                className={aggregation === 'mean' ? 'is-active' : ''}
-                onClick={() => setAggregation('mean')}
-              >
-                Mean
-              </button>
-              <button
-                type="button"
-                className={aggregation === 'median' ? 'is-active' : ''}
-                onClick={() => setAggregation('median')}
-              >
-                Median
-              </button>
-            </div>
-            <p className="compare-field-hint">
-              Median applies to count, distance, and word-count metrics. Share metrics always use their
-              observed mean proportion.
-            </p>
-            <div className="compare-field-row">
-              <label className="compare-field">
-                <span>Minimum support per step</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={500}
-                  value={minSupport}
-                  onChange={(event) => {
-                    const next = Number(event.target.value)
-                    if (Number.isFinite(next)) {
-                      setMinSupport(Math.max(1, Math.min(500, Math.round(next))))
-                    }
-                  }}
-                />
-              </label>
-              <label className="compare-field">
-                <span>Maximum action index</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={maxStep}
-                  onChange={(event) => {
-                    const next = Number(event.target.value)
-                    if (Number.isFinite(next)) {
-                      setMaxStep(Math.max(1, Math.min(100, Math.round(next))))
-                    }
-                  }}
-                />
-              </label>
-            </div>
-            <div className="segmented-control compare-segmented" role="group" aria-label="Highlight a group">
-              <button
-                type="button"
-                className={highlightedGroup === null ? 'is-active' : ''}
-                onClick={() => setHighlightedGroup(null)}
-              >
-                Both
-              </button>
-              <button
-                type="button"
-                className={highlightedGroup === 'a' ? 'is-active' : ''}
-                onClick={() => setHighlightedGroup('a')}
-              >
-                Group A
-              </button>
-              <button
-                type="button"
-                className={highlightedGroup === 'b' ? 'is-active' : ''}
-                onClick={() => setHighlightedGroup('b')}
-              >
-                Group B
-              </button>
-            </div>
-          </section>
-        </aside>
-
-        <div className="compare-results">
+        <main className="compare-workspace">
+          <section className="compare-results">
           <section className="panel compare-overview" aria-label="Comparison overview">
             <div className="panel-heading">
               <div>
@@ -888,7 +777,8 @@ export function ComparePage({
               progress-making forward clicks. Use Explore to inspect the concrete routes and alternatives.
             </p>
           </section>
-        </div>
+        </section>
+      </main>
       </div>
     </div>
   )

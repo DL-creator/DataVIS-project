@@ -6,7 +6,6 @@ import {
   binSessionIndexes,
   buildBinnedPair,
   buildSelectedBinCounts,
-  computeSplatterThreshold,
   densityFraction,
   densityValue,
   formatAttributeValue,
@@ -19,7 +18,6 @@ import type {
   AttributeAxis,
   PatternColorScale,
   PatternDensityMode,
-  PatternRepresentation,
   SessionAttributeData,
   SessionAttributeKey,
 } from '../lib/sessionAttributes'
@@ -31,13 +29,14 @@ interface PatternsFocusedViewProps {
   baseXAxis: AttributeAxis
   baseYAxis: AttributeAxis
   selectedIndexes: readonly number[]
-  display: PatternRepresentation
+  display: 'standard' | 'binned' | 'histogram'
   densityMode: PatternDensityMode
   colorScale: PatternColorScale
   binCount: number
-  splatterThreshold: number | null
-  onDisplayChange: (display: PatternRepresentation) => void
+  onDisplayChange: (display: 'standard' | 'binned' | 'histogram') => void
   onSelectionChange: (indexes: number[]) => void
+  outcome: 'finished' | 'unfinished' | null
+  canSwitchOutcome: boolean
 }
 
 interface ViewBox {
@@ -100,9 +99,10 @@ export function PatternsFocusedView({
   densityMode,
   colorScale,
   binCount,
-  splatterThreshold,
   onDisplayChange,
   onSelectionChange,
+  outcome,
+  canSwitchOutcome,
 }: PatternsFocusedViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -133,7 +133,7 @@ export function PatternsFocusedView({
     })
     setBrush(null)
     setHover(null)
-  }, [baseXAxis.min, baseXAxis.max, baseYAxis.min, baseYAxis.max, xKey, yKey])
+  }, [baseXAxis.min, baseXAxis.max, baseYAxis.min, baseYAxis.max, xKey, yKey, display])
 
   useEffect(() => {
     const element = containerRef.current
@@ -181,12 +181,7 @@ export function PatternsFocusedView({
       : null),
     [data, selectedIndexes, viewPair, viewXAxis, viewYAxis, xKey, yKey],
   )
-  const threshold = useMemo(
-    () => (viewPair
-      ? (splatterThreshold ?? computeSplatterThreshold(viewPair))
-      : 0),
-    [splatterThreshold, viewPair],
-  )
+  const threshold = useMemo(() => (viewPair ? 2 : 0), [viewPair])
   const maxDensity = viewPair
     ? densityValue(viewPair.maxCount, viewPair.valid, densityMode)
     : 0
@@ -288,7 +283,46 @@ export function PatternsFocusedView({
     context.fillText(yLabel, 0, 0)
     context.restore()
 
-    if (display === 'standard') {
+    if (display === 'histogram') {
+      const histogramData = data.columns[xKey]
+      const maxCount = Math.max(1, histogramData.values.length)
+      const barWidth = Math.max(1, geometry.width / histogramData.values.length)
+
+      for (let index = 0; index < data.records.length; index += 1) {
+        const value = histogramData.values[index]
+        if (!Number.isFinite(value)) {
+          continue
+        }
+        const x = geometry.left + index * barWidth
+        const y = geometry.bottom - 8
+        const barHeight = 8
+        context.fillStyle = 'rgba(31, 93, 135, 0.8)'
+        context.fillRect(x + 0.5, y - barHeight, barWidth - 1, barHeight)
+      }
+
+      context.fillStyle = '#c8d3dc'
+      context.lineWidth = 1
+      context.beginPath()
+      for (let index = 0; index <= histogramData.values.length; index += 1) {
+        const x = geometry.left + index * barWidth
+        context.moveTo(x, geometry.bottom)
+        context.lineTo(x, geometry.top)
+      }
+      context.stroke()
+
+      if (selectedIndexes.length > 0) {
+        context.fillStyle = 'rgba(199, 81, 42, 0.85)'
+        for (const index of selectedIndexes) {
+          const value = histogramData.values[index]
+          if (!Number.isFinite(value)) {
+            continue
+          }
+          const x = geometry.left + index * barWidth
+          const y = geometry.bottom - 8
+          context.fillRect(x + 0.5, y - 8, barWidth - 1, 8)
+        }
+      }
+    } else if (display === 'standard') {
       context.fillStyle = 'rgba(31, 93, 135, 0.2)'
       for (let index = 0; index < data.records.length; index += 1) {
         const xValue = xColumn.values[index]
@@ -644,28 +678,58 @@ export function PatternsFocusedView({
   }, [data.records.length, xColumn, yColumn])
   const standardMissingCount = data.records.length - standardValidCount
 
+  const histogramValidCount = useMemo(() => {
+    let count = 0
+    for (let index = 0; index < data.records.length; index += 1) {
+      if (Number.isFinite(data.columns[xKey].values[index])) {
+        count += 1
+      }
+    }
+    return count
+  }, [data.records.length, xKey])
+
+  const histogramMissingCount = data.records.length - histogramValidCount
+
   return (
     <div className="pattern-focus">
       <div className="pattern-focus-toolbar">
         <div className="pattern-segmented" role="group" aria-label="Focused representation">
-          {(['standard', 'binned', 'splatter'] as PatternRepresentation[]).map((option) => (
-            <button
-              key={option}
-              type="button"
-              className={display === option ? 'is-active' : ''}
-              aria-pressed={display === option}
-              onClick={() => onDisplayChange(option)}
-            >
-              {option === 'standard' ? 'Points' : option === 'binned' ? 'Binned' : 'Splatter'}
-            </button>
-          ))}
+          {(['standard', 'binned', 'histogram'] as ('standard' | 'binned' | 'histogram')[]).map((option) => {
+            const isActive = display === option
+            const label = option === 'standard' ? 'Points' : option === 'binned' ? 'Binned' : 'Histogram'
+            return (
+              <button
+                key={option}
+                type="button"
+                className={isActive ? 'is-active' : ''}
+                aria-pressed={isActive}
+                onClick={() => onDisplayChange(option)}
+              >
+                {label}
+              </button>
+            )
+          })}
         </div>
         <div className="pattern-focus-actions">
           <button type="button" className="secondary-button" onClick={resetView}>Reset view</button>
+          {outcome !== null && canSwitchOutcome && (
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => {
+                const newOutcome = outcome === 'finished' ? 'unfinished' : 'finished'
+                onDisplayChange(newOutcome === 'finished' ? 'standard' : 'histogram')
+              }}
+            >
+              Switch outcome
+            </button>
+          )}
           <span className="pattern-focus-hint">
             {display === 'standard'
               ? 'Wheel to zoom · drag to pan · shift-drag or click to select'
-              : 'Wheel to zoom · drag to select a region · click a bin'}
+              : display === 'binned'
+                ? 'Wheel to zoom · drag to select a region · click a bin'
+                : 'Click bars to inspect distribution'})
           </span>
         </div>
       </div>
@@ -710,7 +774,7 @@ export function PatternsFocusedView({
               : '.'}
             {' '}Points can overplot; zoom to inspect dense areas.
           </span>
-        ) : (
+        ) : display === 'binned' ? (
           <>
             <span className="pattern-focus-legend" aria-label="Density color legend">
               <span className="patterns-legend-swatch is-empty">empty</span>
@@ -726,7 +790,15 @@ export function PatternsFocusedView({
               {validCount.toLocaleString()} plotted of {data.records.length.toLocaleString()} in scope. {missingNote}.
             </span>
           </>
-        )}
+        ) : display === 'histogram' ? (
+          <span className="pattern-focus-note">
+            {histogramValidCount.toLocaleString()} plotted of {data.records.length.toLocaleString()} in scope
+            {histogramMissingCount > 0
+              ? `; ${histogramMissingCount.toLocaleString()} excluded for missing ${xDefinition.shortLabel}.`
+              : '.'}
+            {' '}Bars show distribution of ${xDefinition.shortLabel}.
+          </span>
+        ) : null}
       </div>
     </div>
   )

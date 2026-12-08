@@ -87,7 +87,6 @@ export function PatternsDetailsPanel({
     <aside className="panel pattern-details" aria-label="Selected session details">
       <div className="panel-heading">
         <div>
-          <p className="eyebrow">Details on demand</p>
           <h2>
             {selectedRecords.length === 1
               ? 'Selected session'
