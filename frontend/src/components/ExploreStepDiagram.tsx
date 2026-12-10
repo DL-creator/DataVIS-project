@@ -198,10 +198,9 @@ function RoleGlyph({ role }: { role: NodeRole }) {
 }
 
 function LegendRoleIcon({ role }: { role: NodeRole }) {
-  const color = role === 'start' ? '#2a7f62' : '#a4431f'
   return (
     <svg className="legend-role-icon" width={30} height={16} viewBox="0 0 30 16" aria-hidden="true">
-      <rect x={1} y={1} width={28} height={14} rx={4} fill="#ffffff" stroke={color} strokeWidth={2.2} />
+      <rect x={1} y={1} width={28} height={14} rx={4} fill="#ffffff" stroke="#4a6b82" strokeWidth={1.4} />
       <g transform="translate(9 8)"><RoleGlyph role={role} /></g>
     </svg>
   )

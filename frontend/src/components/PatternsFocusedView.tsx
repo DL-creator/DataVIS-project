@@ -224,7 +224,7 @@ export function PatternsFocusedView({
     context.textAlign = 'center'
     context.textBaseline = 'top'
     for (const tick of viewXAxis.tickValues.filter((tick) => tick >= view.x0 && tick <= view.x1)) context.fillText(formatAxisValue(xDefinition, tick), mapX(tick), bottom + 6)
-    context.textAlign = 'right'
+    context.textAlign = 'center'
     context.textBaseline = 'middle'
     const yDisplayTicks = histogramMode
       ? Array.from({ length: 5 }, (_, i) => Math.round((Math.max(1, histogram?.maxCount ?? 1) * i) / 4))

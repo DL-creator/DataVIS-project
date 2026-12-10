@@ -21,8 +21,8 @@ import { AXIS_TICK_FONT_SIZE, AXIS_TITLE_FONT_SIZE } from '../lib/chartTheme'
 import { formatFixed } from '../lib/sessionAttributes'
 
 export const GROUP_COLORS = {
-  a: '#1f5d87',
-  b: '#b8541c',
+  a: '#7570B3',
+  b: '#1B9E77',
 } as const
 
 const CHART_WIDTH = 820

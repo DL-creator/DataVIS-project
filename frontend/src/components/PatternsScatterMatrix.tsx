@@ -93,9 +93,9 @@ type DensityColorScale = (value: number) => string
 
 const MARGIN_LEFT = 104
 const MARGIN_TOP = 50
-const MARGIN_RIGHT = 8
+const MARGIN_RIGHT = 25
 const MARGIN_BOTTOM = 24
-const COLUMN_LABEL_ANGLE = Math.PI / 6 // 30°
+const COLUMN_LABEL_ANGLE = Math.PI / 8 // 30°
 
 export const MATRIX_MARGIN_TOP = MARGIN_TOP
 export const MATRIX_MARGIN_RIGHT = MARGIN_RIGHT

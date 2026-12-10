@@ -318,13 +318,6 @@ export function PatternsPage({ options, records, articleOutDegree, articleOutLin
             </label>
           </div>
         </FilterToolbar>
-        {selectedIds.size > 0 || filterToSelection || selectedMissingByAttribute.length > 0 ? (
-          <p className="patterns-selection-note">
-            {selectedIds.size > 0 ? <span className="filter-note is-warn">{selectedIds.size.toLocaleString()} selected</span> : null}
-            {filterToSelection ? <span className="filter-note is-warn">Filtered to selection</span> : null}
-            {selectedMissingByAttribute.length > 0 ? <span className="pattern-missing-note">Missing in some plots: {selectedMissingByAttribute.map((entry) => `${entry.shortLabel} (${entry.missing.toLocaleString()})`).join(', ')}</span> : null}
-          </p>
-        ) : null}
         {attributesOpen ? (
           <section className="panel patterns-attributes" aria-label="Attribute selection">
             <div className="panel-heading"><div><p className="eyebrow">Attribute selection</p><h2>Choose 2-6 navigation attributes</h2></div><span className="footnote">* Only defined for finished sessions</span></div>

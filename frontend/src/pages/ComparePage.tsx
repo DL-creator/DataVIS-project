@@ -492,32 +492,25 @@ export function ComparePage({
         <section id="compare-step-details" className="compare-details-panel" aria-label="Step details">
           <div className="compare-details-header">
             <div className="compare-details-heading">
-              <button
-                type="button"
-                className="filter-toggle"
-                onClick={() => setStepDetailsOpen((v) => !v)}
-                aria-expanded={stepDetailsOpen}
-                aria-controls="compare-step-details-body"
-              >
-                <span className={`filter-chevron${stepDetailsOpen ? ' is-open' : ''}`} aria-hidden="true" />
-                Step details
-              </button>
-              {stepDetailsOpen ? (
-                <span className="compare-details-sub">Step {activeStep}{activeStep === 0 ? ' (start)' : ''}{hoveredStep !== null && hoveredStep !== currentStep ? ' (hover)' : ' (selected)'}</span>
-              ) : null}
-            </div>
-            {stepDetailsOpen ? (
-              <div className="compare-details-actions">
-                <button type="button" className="text-button" onClick={() => selectStep(currentStep - 1)} disabled={currentStep <= 0}>Prev</button>
-                <button type="button" className="text-button" onClick={() => selectStep(currentStep + 1)} disabled={currentStep >= comparison.maxStep}>Next</button>
-                <button type="button" className="text-button" onClick={() => { setSelectedStep(0); setHoveredStep(null) }}>Clear selection</button>
-                <button type="button" className="text-button" onClick={() => setDetailsOpen((v) => !v)} aria-expanded={detailsOpen}>{detailsOpen ? 'Hide table' : 'Show table'}</button>
+              <strong>Step details</strong>
+              <span className="compare-details-sub">Step {activeStep}{activeStep === 0 ? ' (start)' : ''}{hoveredStep !== null && hoveredStep !== currentStep ? ' (hover)' : ' (selected)'}</span>
+              <div className="compare-step-summary compare-step-summary-inline">
+                <span>A: {stepSupport?.presentA.toLocaleString() ?? '—'} present</span>
+                <span>B: {stepSupport?.presentB.toLocaleString() ?? '—'} present</span>
+                <span>Remaining: {formatChartValue(COMPARE_METRIC_BY_KEY.remainingDistance, pointValue(comparison.series.remainingDistance.a[activeStep], 'remainingDistance', aggregation))} / {formatChartValue(COMPARE_METRIC_BY_KEY.remainingDistance, pointValue(comparison.series.remainingDistance.b[activeStep], 'remainingDistance', aggregation))}</span>
+                <span>Out-degree: {formatChartValue(COMPARE_METRIC_BY_KEY.outDegree, pointValue(comparison.series.outDegree.a[activeStep], 'outDegree', aggregation))} / {formatChartValue(COMPARE_METRIC_BY_KEY.outDegree, pointValue(comparison.series.outDegree.b[activeStep], 'outDegree', aggregation))}</span>
+                <span>Backtrack: {formatChartValue(COMPARE_METRIC_BY_KEY.backtrackRate, pointValue(comparison.series.backtrackRate.a[activeStep], 'backtrackRate', aggregation))} / {formatChartValue(COMPARE_METRIC_BY_KEY.backtrackRate, pointValue(comparison.series.backtrackRate.b[activeStep], 'backtrackRate', aggregation))}</span>
               </div>
-            ) : null}
+            </div>
+            <div className="compare-details-actions">
+              <button type="button" className="text-button" onClick={() => selectStep(currentStep - 1)} disabled={currentStep <= 0}>Prev</button>
+              <button type="button" className="text-button" onClick={() => selectStep(currentStep + 1)} disabled={currentStep >= comparison.maxStep}>Next</button>
+              <button type="button" className="text-button" onClick={() => { setSelectedStep(0); setHoveredStep(null) }}>Clear selection</button>
+              <button type="button" className="text-button" onClick={() => setDetailsOpen((v) => !v)} aria-expanded={detailsOpen} aria-controls="compare-step-details-body">{detailsOpen ? 'Hide table' : 'Show table'}</button>
+            </div>
           </div>
-          {stepDetailsOpen ? (
+          {detailsOpen ? (
             <div id="compare-step-details-body">
-              {detailsOpen ? (
             <div className="metric-table-scroll">
               <table className="metric-table compare-step-table">
                 <thead><tr><th scope="col">Measure</th><th scope="col">Group A</th><th scope="col">Group B</th></tr></thead>
@@ -546,15 +539,6 @@ export function ComparePage({
                 </tbody>
               </table>
             </div>
-              ) : (
-            <div className="compare-step-summary">
-<span>A: {stepSupport?.presentA.toLocaleString() ?? '—'} present</span>
-<span>B: {stepSupport?.presentB.toLocaleString() ?? '—'} present</span>
-              <span>Remaining: {formatChartValue(COMPARE_METRIC_BY_KEY.remainingDistance, pointValue(comparison.series.remainingDistance.a[activeStep], 'remainingDistance', aggregation))} / {formatChartValue(COMPARE_METRIC_BY_KEY.remainingDistance, pointValue(comparison.series.remainingDistance.b[activeStep], 'remainingDistance', aggregation))}</span>
-              <span>Out-degree: {formatChartValue(COMPARE_METRIC_BY_KEY.outDegree, pointValue(comparison.series.outDegree.a[activeStep], 'outDegree', aggregation))} / {formatChartValue(COMPARE_METRIC_BY_KEY.outDegree, pointValue(comparison.series.outDegree.b[activeStep], 'outDegree', aggregation))}</span>
-              <span>Backtrack: {formatChartValue(COMPARE_METRIC_BY_KEY.backtrackRate, pointValue(comparison.series.backtrackRate.a[activeStep], 'backtrackRate', aggregation))} / {formatChartValue(COMPARE_METRIC_BY_KEY.backtrackRate, pointValue(comparison.series.backtrackRate.b[activeStep], 'backtrackRate', aggregation))}</span>
-            </div>
-              )}
             </div>
           ) : null}
         </section>
