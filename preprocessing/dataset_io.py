@@ -47,6 +47,24 @@ def iter_rows(
             yield row
 
 
+def iter_data_lines(
+    filename: str | Path,
+    data_root: Path | None = None,
+) -> Iterator[str]:
+    """Yield non-empty, non-comment lines from a data file."""
+    path = _resolve_data_path(filename, data_root)
+    with path.open(encoding='utf-8') as file:
+        for line in file:
+            stripped = line.strip()
+            if stripped and not stripped.startswith('#'):
+                yield stripped
+
+
+def load_article_order(data_root: Path | None = None) -> List[str]:
+    """Return article identifiers in file order, matching the distance matrix."""
+    return [row[0] for row in iter_rows('articles.tsv', data_root)]
+
+
 def load_articles(data_root: Path | None = None) -> Set[str]:
     """Return the set of article identifiers listed in articles.tsv."""
     return {row[0] for row in iter_rows('articles.tsv', data_root)}

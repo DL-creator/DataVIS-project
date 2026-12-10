@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "wikispeedia-analysis"
+name = "preprocessing-analysis"
 version = "0.1.0"
 description = "Data understanding and validation for the WikiSpeedia dataset"
 readme = "README.md"
@@ -18,4 +18,4 @@ notebook = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["wikispeedia*"]
+include = ["preprocessing*"]

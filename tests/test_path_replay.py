@@ -1,9 +1,11 @@
 import unittest
 
-from wikispeedia.paths import (
+from preprocessing.path_replay import (
     combine_transition_stats,
     compute_transition_stats,
     path_tokens,
+    replay_path,
+    replay_tokens,
     tokenize_path,
 )
 
@@ -85,6 +87,34 @@ class ComputeTransitionStatsTests(unittest.TestCase):
         self.assertEqual(combined['stats']['invalid_forward_transitions'], 13)
         self.assertEqual(sum(combined['invalid_pairs_counter'].values()), 13)
         self.assertEqual(len(combined['examples']), 10)
+
+
+class ReplayPathTests(unittest.TestCase):
+    def test_back_click_pops_effective_path_but_not_raw_tokens(self) -> None:
+        replay = replay_tokens(['A', 'B', '<', 'C'])
+
+        self.assertEqual(replay.article_tokens, ('A', 'B', 'C'))
+        self.assertEqual(replay.effective_path, ('A', 'C'))
+        self.assertEqual(
+            replay.forward_transitions,
+            (('A', 'B'), ('A', 'C')),
+        )
+        self.assertEqual(replay.back_clicks, 1)
+        self.assertEqual(replay.back_at_start, 0)
+
+    def test_back_click_at_start_does_not_pop(self) -> None:
+        replay = replay_path('<;A;<;B')
+
+        self.assertEqual(replay.effective_path, ('A', 'B'))
+        self.assertEqual(replay.back_clicks, 2)
+        self.assertEqual(replay.back_at_start, 2)
+
+    def test_empty_path_produces_empty_replay(self) -> None:
+        replay = replay_path('')
+
+        self.assertEqual(replay.article_tokens, ())
+        self.assertEqual(replay.effective_path, ())
+        self.assertEqual(replay.forward_transitions, ())
 
 
 if __name__ == '__main__':

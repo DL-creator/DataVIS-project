@@ -1,6 +1,6 @@
 """Report unknown unfinished targets and finished-path ratings."""
 
-from wikispeedia.validation import (
+from preprocessing.validation import (
     check_unknown_unfinished_targets,
     rating_distribution,
 )
