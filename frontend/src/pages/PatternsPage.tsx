@@ -7,6 +7,7 @@ import {
   buildSessionAttributeData, computeAttributeDomain, createAttributeAxis, DEFAULT_PATTERN_ATTRIBUTES, filterRecordsByIds, filterRecordsByOutcome,
   MAX_PATTERN_ATTRIBUTES, MIN_PATTERN_ATTRIBUTES, SESSION_ATTRIBUTE_BY_KEY,
 } from '../lib/sessionAttributes'
+import { savePatternsState, loadPatternsState } from '../lib/pageState'
 import type { AttributeAxis, AttributeDomain, PatternColorScale, PatternDensityMode, SessionAttributeData, SessionAttributeKey, SessionOutcomeFilter } from '../lib/sessionAttributes'
 import { articleLabel } from '../lib/sessionRecords'
 import type { ArticleOption, CompareSelectionTransfer, SessionRecord } from '../types'
@@ -75,6 +76,7 @@ export function PatternsPage({ options, records, articleOutDegree, articleOutLin
   const [unfinishedMatrixMax, setUnfinishedMatrixMax] = useState(0)
   const matrixAreaRef = useRef<HTMLDivElement | null>(null)
   const [matrixViewport, setMatrixViewport] = useState({ width: 960, height: 720 })
+  const [stateRestored, setStateRestored] = useState(false)
 
   const outcomeRecords = useMemo(() => filterRecordsByOutcome(records, outcome), [outcome, records])
   const scopedRecords = useMemo(() => (filterToSelection ? filterRecordsByIds(outcomeRecords, selectedIds) : outcomeRecords), [filterToSelection, outcomeRecords, selectedIds])
@@ -137,6 +139,61 @@ export function PatternsPage({ options, records, articleOutDegree, articleOutLin
     window.addEventListener('resize', update)
     return () => { observer.disconnect(); window.removeEventListener('resize', update) }
   }, [effectiveFocusedPair, controlsOpen, attributesOpen, advancedOpen, detailsOpen, maximized, splitView])
+
+  useEffect(() => {
+    const storedPatternsState = loadPatternsState()
+    if (storedPatternsState) {
+      setOutcomeView(storedPatternsState.outcome as 'split' | SessionOutcomeFilter)
+      setAttributes(storedPatternsState.attributes)
+      setFocusedPair(storedPatternsState.focusedPair)
+      setFocusedOutcome(storedPatternsState.focusedOutcome)
+      setSelectedIds(new Set(Array.isArray(storedPatternsState.selectedIds) ? storedPatternsState.selectedIds : []))
+      setFilterToSelection(storedPatternsState.filterToSelection)
+      setColorScale(storedPatternsState.colorScale)
+      setDensityMode(storedPatternsState.densityMode)
+      setBinCount(storedPatternsState.binCount)
+      setOverviewBinCount(storedPatternsState.overviewBinCount)
+      setFullRange(storedPatternsState.fullRange)
+      setControlsOpen(storedPatternsState.controlsOpen)
+      setAttributesOpen(storedPatternsState.attributesOpen)
+      setAdvancedOpen(storedPatternsState.advancedOpen)
+      setDetailsOpen(storedPatternsState.detailsOpen)
+      setMaximized(storedPatternsState.maximized)
+      setDistanceMin(storedPatternsState.distanceMin)
+      setDistanceMax(storedPatternsState.distanceMax)
+      setStartArticle(storedPatternsState.startArticle)
+      setTargetArticle(storedPatternsState.targetArticle)
+      setMatrixViewport(storedPatternsState.matrixViewport)
+    }
+    setStateRestored(true)
+  }, [])
+
+  useEffect(() => {
+    if (!stateRestored) return
+    savePatternsState({
+      outcome: outcomeView,
+      attributes,
+      focusedPair,
+      focusedOutcome,
+      selectedIds: [...selectedIds],
+      filterToSelection,
+      colorScale,
+      densityMode,
+      binCount,
+      overviewBinCount,
+      fullRange,
+      controlsOpen,
+      attributesOpen,
+      advancedOpen,
+      detailsOpen,
+      maximized,
+      distanceMin,
+      distanceMax,
+      startArticle,
+      targetArticle,
+      matrixViewport,
+    })
+  }, [stateRestored, outcomeView, attributes, focusedPair, focusedOutcome, selectedIds, filterToSelection, colorScale, densityMode, binCount, overviewBinCount, fullRange, controlsOpen, attributesOpen, advancedOpen, detailsOpen, maximized, distanceMin, distanceMax, startArticle, targetArticle, matrixViewport])
 
   const matrixSize = useMemo(() => {
     const count = Math.max(1, attributes.length)

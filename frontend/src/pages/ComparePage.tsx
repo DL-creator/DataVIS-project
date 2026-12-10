@@ -36,6 +36,7 @@ import type {
   CompareStepAggregation,
   StepPoint,
 } from '../lib/compareNavigation'
+import { saveCompareState, loadCompareState } from '../lib/pageState'
 import { articleLabel } from '../lib/sessionRecords'
 import { formatFixed } from '../lib/sessionAttributes'
 import type {
@@ -52,6 +53,7 @@ interface ComparePageProps {
   articleTextWordCount: Array<number | null>
   initialDistances: number[]
   selectionTransfer: CompareSelectionTransfer | null
+  onSelectionTransferConsumed: () => void
   onOpenPairInExplore: (startId: number, targetId: number) => void
 }
 
@@ -203,6 +205,7 @@ export function ComparePage({
   articleTextWordCount,
   initialDistances,
   selectionTransfer,
+  onSelectionTransferConsumed,
   onOpenPairInExplore,
 }: ComparePageProps) {
   const [groupA, setGroupA] = useState<CompareGroupDefinition>(DEFAULT_GROUP_A)
@@ -227,6 +230,35 @@ export function ComparePage({
   const [stepDetailsOpen, setStepDetailsOpen] = useState(true)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [pairsOpen, setPairsOpen] = useState(false)
+  const [stateRestored, setStateRestored] = useState(false)
+
+  useEffect(() => {
+    const storedCompareState = loadCompareState()
+    if (storedCompareState) {
+      setGroupA(normalizeGroupDefinition(storedCompareState.groupA))
+      setGroupB(normalizeGroupDefinition(storedCompareState.groupB))
+      setDistance(storedCompareState.distance)
+      setStartId(storedCompareState.startId)
+      setTargetId(storedCompareState.targetId)
+      setExcludeOverlap(storedCompareState.excludeOverlap)
+      setAggregation(storedCompareState.aggregation)
+      setMinSupport(storedCompareState.minSupport)
+      setMaxStep(storedCompareState.maxStep)
+      setSelectedStep(storedCompareState.selectedStep)
+      setZoomRange(storedCompareState.zoomRange)
+      setRangeStartInput(storedCompareState.rangeStartInput)
+      setRangeEndInput(storedCompareState.rangeEndInput)
+      setHighlightedGroup(storedCompareState.highlightedGroup)
+      setPairMinSupport(storedCompareState.pairMinSupport)
+      setPairRequireBoth(storedCompareState.pairRequireBoth)
+      setFiltersOpen(storedCompareState.filtersOpen)
+      setSettingsOpen(storedCompareState.settingsOpen)
+      setStepDetailsOpen(storedCompareState.stepDetailsOpen)
+      setDetailsOpen(storedCompareState.detailsOpen)
+      setPairsOpen(storedCompareState.pairsOpen)
+    }
+    setStateRestored(true)
+  }, [])
 
   useEffect(() => {
     if (!selectionTransfer) return
@@ -238,11 +270,38 @@ export function ComparePage({
     if (selectionTransfer.target === 'a') setGroupA(make('patternsSelection'))
     else if (selectionTransfer.target === 'b') setGroupB(make('patternsSelection'))
     else { setGroupA(make('patternsSelection')); setGroupB(make('patternsComplement')) }
-    // Preserve the transferred selection itself; do not force unrelated filters.
     setSelectedStep(0)
     setHoveredStep(null)
     setZoomRange(null)
-  }, [selectionTransfer])
+    onSelectionTransferConsumed()
+  }, [selectionTransfer, onSelectionTransferConsumed])
+
+  useEffect(() => {
+    if (!stateRestored || selectionTransfer) return
+    saveCompareState({
+      groupA,
+      groupB,
+      distance,
+      startId,
+      targetId,
+      excludeOverlap,
+      aggregation,
+      minSupport,
+      maxStep,
+      selectedStep,
+      zoomRange,
+      rangeStartInput,
+      rangeEndInput,
+      highlightedGroup,
+      pairMinSupport,
+      pairRequireBoth,
+      filtersOpen,
+      settingsOpen,
+      stepDetailsOpen,
+      detailsOpen,
+      pairsOpen,
+    })
+  }, [stateRestored, selectionTransfer, groupA, groupB, distance, startId, targetId, excludeOverlap, aggregation, minSupport, maxStep, selectedStep, zoomRange, rangeStartInput, rangeEndInput, highlightedGroup, pairMinSupport, pairRequireBoth, filtersOpen, settingsOpen, stepDetailsOpen, detailsOpen, pairsOpen])
 
   const sharedFilters = useMemo(() => ({ distance, startId, targetId }), [distance, startId, targetId])
   const prepared = useMemo(

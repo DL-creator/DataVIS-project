@@ -174,7 +174,16 @@ export function PatternsFocusedView({
     context.strokeStyle = '#e7edf1'
     context.lineWidth = 1
 
-    if (display !== 'standard') {
+    if (histogramMode) {
+      const maxCount = Math.max(1, histogram?.maxCount ?? 1)
+      for (let i = 0; i <= 4; i += 1) {
+        const y = mapY(Math.round((maxCount * i) / 4))
+        context.beginPath()
+        context.moveTo(left, y)
+        context.lineTo(right, y)
+        context.stroke()
+      }
+    } else if (display !== 'standard') {
       // Binned gridlines: align with actual bin boundaries
       const xBinMin = Math.max(0, Math.ceil((view.x0 - viewXAxis.min) / viewXAxis.binWidth))
       const xBinMax = Math.min(viewXAxis.binCount, Math.floor((view.x1 - viewXAxis.min) / viewXAxis.binWidth))
@@ -455,7 +464,6 @@ export function PatternsFocusedView({
   }
 
   function handleWheel(event: React.WheelEvent<HTMLCanvasElement>) {
-    event.preventDefault()
     const canvas = canvasRef.current; if (!canvas) return
     const rect = canvas.getBoundingClientRect(); const pixelX = event.clientX - rect.left; const pixelY = event.clientY - rect.top
     if (!pointInPlot(pixelX, pixelY)) return

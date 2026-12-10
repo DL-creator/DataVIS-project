@@ -12,6 +12,7 @@ import {
   filterSessionRecords,
   countSessionStatuses,
 } from '../lib/exploreSessions'
+import { saveExploreState, loadExploreState } from '../lib/pageState'
 import type {
   ArticleOption,
   ExploreFilters,
@@ -76,6 +77,7 @@ export function ExplorePage({
   const [controlsOpen, setControlsOpen] = useState(true)
   const [selectedOccurrences, setSelectedOccurrences] = useState<SelectedOccurrence[]>([])
   const [inspectedRouteSessionId, setInspectedRouteSessionId] = useState<string | null>(null)
+  const [stateRestored, setStateRestored] = useState(false)
 
   const filtered = useMemo(() => filterSessionRecords(records, filters), [records, filters])
   const counts = useMemo(() => countSessionStatuses(filtered), [filtered])
@@ -97,6 +99,28 @@ export function ExplorePage({
     const validKeys = new Set(filtered.map((record) => record.id))
     setInspectedRouteSessionId((current) => current && validKeys.has(current) ? current : null)
   }, [filtered])
+
+  useEffect(() => {
+    const storedExploreState = loadExploreState()
+    if (storedExploreState) {
+      setControlsOpen(storedExploreState.controlsOpen)
+      setSelectedOccurrences(storedExploreState.selectedOccurrences)
+      setInspectedRouteSessionId(storedExploreState.inspectedRouteSessionId)
+      onChangeFilters(storedExploreState.filters)
+    }
+    setStateRestored(true)
+  }, [])
+
+  useEffect(() => {
+    if (!stateRestored) return
+    saveExploreState({
+      filters,
+      controlsOpen,
+      selectedOccurrences,
+      inspectedRouteSessionId,
+    })
+  }, [stateRestored, filters, controlsOpen, selectedOccurrences, inspectedRouteSessionId])
+
   const hasEnoughSessions = filtered.length >= minSupport
   const routeInfo = useMemo(
     () => shortestRouteInfo(route, pairCount),

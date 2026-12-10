@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ComparePage } from './pages/ComparePage'
 import { ExplorePage } from './pages/ExplorePage'
 import { PatternsPage } from './pages/PatternsPage'
@@ -52,7 +52,8 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [page, setPage] = useState<AppPage>(() => pageFromHash(window.location.hash))
   const [selection, setSelection] = useState<SelectionState>(EMPTY_SELECTION)
-  const [compareTransfer, setCompareTransfer] = useState<CompareSelectionTransfer | null>(null)
+  const [selectionTransfer, setSelectionTransfer] = useState<CompareSelectionTransfer | null>(null)
+  const consumeSelectionTransfer = useCallback(() => setSelectionTransfer(null), [])
   const selectionInitialized = useRef(false)
 
   useEffect(() => {
@@ -207,7 +208,7 @@ export default function App() {
   }
 
   function transferSelectionToCompare(transfer: CompareSelectionTransfer) {
-    setCompareTransfer(transfer)
+    setSelectionTransfer(transfer)
     navigate('compare')
   }
 
@@ -329,7 +330,8 @@ export default function App() {
               articleInDegree={data.articleInDegree}
               articleTextWordCount={data.articleTextWordCount}
               initialDistances={data?.axes?.initialDistances ?? []}
-              selectionTransfer={compareTransfer}
+              selectionTransfer={selectionTransfer}
+              onSelectionTransferConsumed={consumeSelectionTransfer}
               onOpenPairInExplore={openPairInExplore}
             />
           ) : (
