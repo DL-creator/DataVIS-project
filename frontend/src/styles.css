@@ -6345,10 +6345,6 @@ svg text { font-family: var(--wiki-body); }
 .app-main .shortest-route-info strong { font-size: var(--text-instruction); }
 .app-main .graph-drawer-bar { font-size: var(--text-instruction); font-weight: var(--weight-semibold); }
 
-/* The contributing-sessions chart spans the full workspace width while the
-   trajectory charts share a 2 × 2 grid. Its user units are therefore half-size
-   on wide screens; when the grid stacks to one column, restore the shared SVG
-   sizes so axis titles stay one step above ticks. */
 .compare-support-chart svg text { font-size: 5.5px; }
 .compare-support-chart svg .axis-title { font-size: 6px; }
 @media (max-width: 1100px) {

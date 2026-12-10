@@ -110,6 +110,8 @@ export const NODE_MISSING_COLOR = '#d6dde3'
 export const NODE_COLOR_T_MIN = 0.06
 export const NODE_COLOR_T_MAX = 0.88
 
+const COLOR_RAMP_SAMPLES = 512
+
 export function normalizeRatio(
   value: number | null | undefined,
   minimum: number,
@@ -284,16 +286,68 @@ export function storeNodeColorPalette(
   }
 }
 
-function bluesInterpolator(value: number): string {
-  const t = Math.max(0, Math.min(1, value))
-  return interpolateBlues(NODE_COLOR_T_MIN + (NODE_COLOR_T_MAX - NODE_COLOR_T_MIN) * t)
+export function perceptuallyUniformColorInterpolator(
+  interpolator: (value: number) => string,
+): (value: number) => string {
+  const cumulativeDistances = [0]
+  let previousLab = colorLab(interpolator(0))
+
+  for (let index = 1; index <= COLOR_RAMP_SAMPLES; index += 1) {
+    const currentLab = colorLab(interpolator(index / COLOR_RAMP_SAMPLES))
+    const distance = Math.hypot(
+      currentLab[0] - previousLab[0],
+      currentLab[1] - previousLab[1],
+      currentLab[2] - previousLab[2],
+    )
+    cumulativeDistances.push(cumulativeDistances[index - 1] + distance)
+    previousLab = currentLab
+  }
+
+  const totalDistance = cumulativeDistances[COLOR_RAMP_SAMPLES]
+  if (totalDistance === 0) {
+    return (value: number): string => {
+      if (!Number.isFinite(value)) {
+        throw new RangeError('Color fraction must be finite')
+      }
+      return interpolator(0)
+    }
+  }
+
+  return (value: number): string => {
+    if (!Number.isFinite(value)) {
+      throw new RangeError('Color fraction must be finite')
+    }
+    const targetDistance = Math.max(0, Math.min(1, value)) * totalDistance
+    let lower = 0
+    let upper = COLOR_RAMP_SAMPLES
+
+    while (upper - lower > 1) {
+      const middle = Math.floor((lower + upper) / 2)
+      if (cumulativeDistances[middle] < targetDistance) {
+        lower = middle
+      } else {
+        upper = middle
+      }
+    }
+
+    const segmentDistance = cumulativeDistances[upper] - cumulativeDistances[lower]
+    const segmentFraction = segmentDistance === 0
+      ? 0
+      : (targetDistance - cumulativeDistances[lower]) / segmentDistance
+    const paletteFraction = (lower + segmentFraction) / COLOR_RAMP_SAMPLES
+    return interpolator(paletteFraction)
+  }
 }
 
-function viridisInterpolator(value: number): string {
-  const t = Math.max(0, Math.min(1, value))
-  // Reverse Viridis so low values are light and high values are dark, matching Blues.
-  return interpolateViridis(NODE_COLOR_T_MIN + (NODE_COLOR_T_MAX - NODE_COLOR_T_MIN) * (1 - t))
-}
+export const PATTERN_DENSITY_COLOR = perceptuallyUniformColorInterpolator(interpolateBlues)
+
+const bluesInterpolator = perceptuallyUniformColorInterpolator(
+  (value) => interpolateBlues(NODE_COLOR_T_MIN + (NODE_COLOR_T_MAX - NODE_COLOR_T_MIN) * value),
+)
+
+const viridisInterpolator = perceptuallyUniformColorInterpolator(
+  (value) => interpolateViridis(NODE_COLOR_T_MIN + (NODE_COLOR_T_MAX - NODE_COLOR_T_MIN) * (1 - value)),
+)
 
 export function nodeColorPaletteInterpolator(palette: NodeColorPalette): (value: number) => string {
   return palette === 'viridis' ? viridisInterpolator : bluesInterpolator
@@ -382,6 +436,32 @@ export function parseRgbColor(color: string): RgbColor | null {
     g: parseInt(hex.slice(2, 4), 16),
     b: parseInt(hex.slice(4, 6), 16),
   }
+}
+
+function colorLab(color: string): [number, number, number] {
+  const rgb = parseRgbColor(color)
+  if (!rgb) {
+    throw new Error(`Unsupported interpolated color: ${color}`)
+  }
+
+  const linearize = (channel: number): number => {
+    const normalized = channel / 255
+    return normalized <= 0.04045
+      ? normalized / 12.92
+      : ((normalized + 0.055) / 1.055) ** 2.4
+  }
+  const x = (linearize(rgb.r) * 0.4124564 + linearize(rgb.g) * 0.3575761 + linearize(rgb.b) * 0.1804375) / 0.95047
+  const y = linearize(rgb.r) * 0.2126729 + linearize(rgb.g) * 0.7151522 + linearize(rgb.b) * 0.072175
+  const z = (linearize(rgb.r) * 0.0193339 + linearize(rgb.g) * 0.119192 + linearize(rgb.b) * 0.9503041) / 1.08883
+  const labTransform = (value: number): number => (
+    value > 0.008856
+      ? Math.cbrt(value)
+      : 7.787 * value + 16 / 116
+  )
+  const fx = labTransform(x)
+  const fy = labTransform(y)
+  const fz = labTransform(z)
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)]
 }
 
 function linearChannel(channel: number): number {

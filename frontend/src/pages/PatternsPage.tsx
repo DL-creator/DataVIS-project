@@ -8,6 +8,7 @@ import {
   MAX_PATTERN_ATTRIBUTES, MIN_PATTERN_ATTRIBUTES, SESSION_ATTRIBUTE_BY_KEY,
 } from '../lib/sessionAttributes'
 import { savePatternsState, loadPatternsState } from '../lib/pageState'
+import { PATTERN_DENSITY_COLOR } from '../lib/visualEncoding'
 import type { AttributeAxis, AttributeDomain, PatternColorScale, PatternDensityMode, SessionAttributeData, SessionAttributeKey, SessionOutcomeFilter } from '../lib/sessionAttributes'
 import { articleLabel } from '../lib/sessionRecords'
 import type { ArticleOption, CompareSelectionTransfer, SessionRecord } from '../types'
@@ -238,10 +239,11 @@ export function PatternsPage({ options, records, articleOutDegree, articleOutLin
   const legendMax = densityMode === 'count' ? Math.max(1, Math.round(sharedMax)).toLocaleString() : `${(sharedMax * 100).toFixed(sharedMax < 0.1 ? 1 : 0)}%`
   const legendMin = densityMode === 'count' ? '1' : '0%'
   const legendHelpText = ['White cells mark ranges with no sessions (missing values are never counted as zero). Cells marked N/A involve an attribute that is only defined for finished sessions, so the unfinished matrix has nothing to plot there.', splitView ? 'In outcome comparison the finished and unfinished matrices share the same axes and color scale.' : null, 'Diagonal histograms are scaled independently per attribute.', 'Selected sessions are highlighted in orange.', 'Click any cell to open a focused view.'].filter(Boolean).join(' ')
+  const densityColorGradient = useMemo(() => `linear-gradient(to right, ${Array.from({ length: 12 }, (_, index) => `${PATTERN_DENSITY_COLOR(index / 11)} ${(index / 11 * 100).toFixed(1)}%`).join(', ')})`, [])
   const legendContent = (
     <>
       <span className="patterns-matrix-legend-title">{densityMode === 'count' ? 'Sessions per bin' : 'Share of sessions per cell'}</span>
-      <span className="patterns-matrix-legend-bar"><span className="patterns-legend-swatch is-empty">none</span><span>{legendMin}</span><i className="patterns-matrix-gradient" /><span>{legendMax}</span></span>
+      <span className="patterns-matrix-legend-bar"><span className="patterns-legend-swatch is-empty">none</span><span>{legendMin}</span><i className="patterns-matrix-gradient" style={{ background: densityColorGradient }} /><span>{legendMax}</span></span>
       <span className="patterns-matrix-legend-note">{colorScale === 'log' ? 'Logarithmic' : 'Linear'} color{splitView ? ' · Shared axes & scale' : ''} · {fullRange ? 'Full ranges' : 'Focused ranges'}</span>
       {selectedIds.size > 0 ? <span className="patterns-legend-swatch is-selection">{selectedIds.size.toLocaleString()} selected</span> : null}
       <span className="patterns-matrix-legend-help" role="note" tabIndex={0} aria-label={legendHelpText} title={legendHelpText}>?</span>

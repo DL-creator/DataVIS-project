@@ -1,5 +1,4 @@
 ﻿import { useEffect, useMemo, useRef, useState } from 'react'
-import { interpolateBlues, scaleSequential } from 'd3'
 import {
   binBounds,
   buildBinnedPair,
@@ -11,6 +10,7 @@ import {
   formatAxisValue,
   SESSION_ATTRIBUTE_BY_KEY,
 } from '../lib/sessionAttributes'
+import { PATTERN_DENSITY_COLOR } from '../lib/visualEncoding'
 import { canvasFont, AXIS_TICK_FONT_SIZE, AXIS_TITLE_FONT_SIZE, CHART_CELL, CHART_FRAME, CHART_GRID, CHART_INK, CHART_MUTED, CHART_PAPER, SESSION_POINT_STYLE } from '../lib/chartTheme'
 import type {
   AttributeAxis,
@@ -89,7 +89,7 @@ type HoverState =
   }
   | null
 
-type DensityColorScale = ReturnType<typeof scaleSequential<string>>
+type DensityColorScale = (value: number) => string
 
 const MARGIN_LEFT = 104
 const MARGIN_TOP = 50
@@ -130,7 +130,7 @@ export function PatternsScatterMatrix({
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const [hover, setHover] = useState<HoverState>(null)
 
-  const color = useMemo(() => scaleSequential<string>(interpolateBlues).domain([0, 1]), [])
+  const color = PATTERN_DENSITY_COLOR
 
   const histograms = useMemo(() => {
     const result = {} as Record<SessionAttributeKey, Histogram>

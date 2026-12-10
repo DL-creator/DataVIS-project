@@ -1,5 +1,4 @@
 ﻿import { useEffect, useMemo, useRef, useState } from 'react'
-import { interpolateBlues, scaleSequential } from 'd3'
 import {
   binBounds,
   binIndex,
@@ -15,6 +14,7 @@ import {
   sessionsInRegion,
   SESSION_ATTRIBUTE_BY_KEY,
 } from '../lib/sessionAttributes'
+import { PATTERN_DENSITY_COLOR } from '../lib/visualEncoding'
 import { AXIS_TICK_FONT_SIZE, AXIS_TITLE_FONT_SIZE, canvasFont, SESSION_POINT_STYLE } from '../lib/chartTheme'
 import type {
   AttributeAxis,
@@ -87,7 +87,7 @@ export function PatternsFocusedView({
   const xColumn = data.columns[xKey]
   const yColumn = data.columns[yKey]
   const histogramMode = display === 'histogram' || xKey === yKey
-  const color = useMemo(() => scaleSequential(interpolateBlues).domain([0, 1]), [])
+  const color = PATTERN_DENSITY_COLOR
 
   const defaultY0 = histogramMode ? 0 : baseYAxis.min
   const defaultY1 = histogramMode ? 1 : baseYAxis.max
