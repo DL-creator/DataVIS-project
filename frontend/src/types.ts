@@ -231,6 +231,7 @@ export interface SelectionState {
   stepIndex: number | null
   selectedOccurrences: Array<{ key: string; step: number; articleId: number }>
   inspectedRouteSessionId: string | null
+  compareExploreContext: CompareExploreContext | null
 }
 
 export interface ExploreFilters {
@@ -362,6 +363,21 @@ export interface NavigationStepConfig {
   maxSteps: number | null
   requiredArticleIds: number[]
   outDegreeByArticle?: Array<number | null>
+}
+
+export interface CompareExploreGroup {
+  preset: string
+  threshold: number
+  hubMin?: number
+  hubMax?: number
+  patternSessionIds?: string[]
+  patternLabel?: string
+}
+
+export interface CompareExploreContext {
+  groupA: CompareExploreGroup
+  groupB: CompareExploreGroup
+  excludeOverlap: boolean
 }
 
 export type ShortestRouteStatus = 'verified' | 'unreachable' | 'missing' | 'mismatch'

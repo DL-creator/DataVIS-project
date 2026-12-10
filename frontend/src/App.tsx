@@ -23,6 +23,7 @@ import type {
   ExploreFilters,
   SelectionState,
   SessionRecord,
+  CompareExploreContext,
 } from './types'
 
 function pageFromHash(hash: string): AppPage {
@@ -212,7 +213,11 @@ export default function App() {
     navigate('compare')
   }
 
-  function openPairInExplore(startId: number, targetId: number) {
+  function openPairInExplore(
+    startId: number,
+    targetId: number,
+    compareContext: CompareExploreContext | null = null,
+  ) {
     setSelection((previous) => ({
       ...previous,
       startId,
@@ -221,6 +226,7 @@ export default function App() {
       comparisonSessionId: null,
       focusedArticleId: null,
       stepIndex: null,
+      compareExploreContext: compareContext,
     }))
     navigate('explore')
   }

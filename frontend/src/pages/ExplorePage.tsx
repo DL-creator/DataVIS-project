@@ -11,6 +11,7 @@ import {
   DEFAULT_EXPLORE_FILTERS,
   filterSessionRecords,
   countSessionStatuses,
+  filterSessionRecordsByCompareGroups,
 } from '../lib/exploreSessions'
 import { saveExploreState, loadExploreState } from '../lib/pageState'
 import type {
@@ -74,12 +75,29 @@ export function ExplorePage({
   onCloseComparison,
 }: ExplorePageProps) {
   const filters = selection.filters
+  const compareExploreContext = selection.compareExploreContext
   const [controlsOpen, setControlsOpen] = useState(true)
   const [selectedOccurrences, setSelectedOccurrences] = useState<SelectedOccurrence[]>([])
   const [inspectedRouteSessionId, setInspectedRouteSessionId] = useState<string | null>(null)
   const [stateRestored, setStateRestored] = useState(false)
+  const [compareScope, setCompareScope] = useState<'selected' | 'all' | null>(
+    compareExploreContext !== null ? 'selected' : 'all'
+  )
 
-  const filtered = useMemo(() => filterSessionRecords(records, filters), [records, filters])
+  useEffect(() => {
+    if (compareExploreContext !== null) {
+      setCompareScope('selected')
+    } else if (compareScope !== 'all') {
+      setCompareScope('all')
+    }
+  }, [compareExploreContext])
+
+  const baseFiltered = useMemo(() => filterSessionRecords(records, filters), [records, filters])
+  const { selected: scopeSelected, all: scopeAll } = useMemo(
+    () => (compareExploreContext !== null ? filterSessionRecordsByCompareGroups(baseFiltered, compareExploreContext) : { selected: baseFiltered, all: baseFiltered }),
+    [baseFiltered, compareExploreContext],
+  )
+  const filtered = useMemo(() => (compareScope === 'selected' ? scopeSelected : scopeAll), [compareScope, scopeSelected, scopeAll])
   const counts = useMemo(() => countSessionStatuses(filtered), [filtered])
   const primaryRecord = useMemo(
     () => filtered.find((record) => record.id === selection.primarySessionId) ?? null,
@@ -107,6 +125,7 @@ export function ExplorePage({
       setSelectedOccurrences(storedExploreState.selectedOccurrences)
       setInspectedRouteSessionId(storedExploreState.inspectedRouteSessionId)
       onChangeFilters(storedExploreState.filters)
+      setCompareScope(storedExploreState.compareScope)
     }
     setStateRestored(true)
   }, [])
@@ -118,8 +137,9 @@ export function ExplorePage({
       controlsOpen,
       selectedOccurrences,
       inspectedRouteSessionId,
+      compareScope,
     })
-  }, [stateRestored, filters, controlsOpen, selectedOccurrences, inspectedRouteSessionId])
+  }, [stateRestored, filters, controlsOpen, selectedOccurrences, inspectedRouteSessionId, compareScope])
 
   const hasEnoughSessions = filtered.length >= minSupport
   const routeInfo = useMemo(
@@ -261,6 +281,37 @@ export function ExplorePage({
           pairCount={pairCount}
           onChange={handleChangePair}
         />
+
+        {compareExploreContext !== null && (
+          <div className="explore-scope-control" aria-label="Session scope">
+            <button
+              type="button"
+              className={compareScope === 'selected' ? 'button is-selected' : 'button'}
+              onClick={() => setCompareScope('selected')}
+              aria-pressed={compareScope === 'selected'}
+            >
+              <span className="visually-hidden">Selected comparison groups</span>
+              {compareScope === 'selected' ? (
+                <span className="scope-count">
+                  {filtered.length.toLocaleString()} sessions
+                </span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              className={compareScope === 'all' ? 'button is-selected' : 'button'}
+              onClick={() => setCompareScope('all')}
+              aria-pressed={compareScope === 'all'}
+            >
+              <span className="visually-hidden">All sessions for this pair</span>
+              {compareScope === 'all' ? (
+                <span className="scope-count">
+                  {filtered.length.toLocaleString()} sessions
+                </span>
+              ) : null}
+            </button>
+          </div>
+        )}
 
         <ExploreFilterPanel
           filters={filters}

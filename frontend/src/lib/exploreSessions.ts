@@ -175,6 +175,87 @@ export function summarizeArticleSupport(
   return { sessionCount, occurrenceCount }
 }
 
+export function matchesExploreGroup(
+  record: SessionRecord,
+  group: CompareExploreGroup,
+): boolean {
+  switch (group.preset) {
+    case 'all':
+      return true
+    case 'finished':
+      return record.status === 'finished'
+    case 'unfinished':
+      return record.status === 'unfinished'
+    case 'firstClickHigher':
+      return typeof record.firstClickOutDegreeChange === 'number'
+        && record.firstClickOutDegreeChange > 0
+    case 'firstClickEqualLower':
+      return typeof record.firstClickOutDegreeChange === 'number'
+        && record.firstClickOutDegreeChange <= 0
+    case 'hubQualityHigh':
+      return typeof record.firstClickHubQuality === 'number'
+        && record.firstClickHubQuality >= group.threshold
+    case 'hubQualityLow':
+      return typeof record.firstClickHubQuality === 'number'
+        && record.firstClickHubQuality < group.threshold
+    case 'hubQualityRange':
+      return typeof record.firstClickHubQuality === 'number'
+        && record.firstClickHubQuality >= (group.hubMin ?? 0)
+        && record.firstClickHubQuality <= (group.hubMax ?? 1)
+    case 'shortestRoute':
+      return record.excessSteps === 0
+    case 'nonShortestRoute':
+      return typeof record.excessSteps === 'number' && record.excessSteps > 0
+    case 'backtracked':
+      return record.backClicks > 0
+    case 'noBacktracking':
+      return record.backClicks === 0
+    case 'highEffort':
+      return (Math.max(0, record.rawLength - 1)) >= group.threshold
+    case 'lowEffort':
+      return (Math.max(0, record.rawLength - 1)) < group.threshold
+    case 'patternsSelection':
+      return group.patternSessionIds !== null
+        && group.patternSessionIds.includes(record.id)
+    case 'patternsComplement':
+      return group.patternSessionIds !== null
+        && !group.patternSessionIds.includes(record.id)
+    default:
+      return false
+  }
+}
+
+function actionCount(record: SessionRecord): number {
+  return Math.max(0, record.rawLength - 1)
+}
+
+export function filterSessionRecordsByCompareGroups(
+  records: SessionRecord[],
+  context: CompareExploreContext,
+): { selected: SessionRecord[]; all: SessionRecord[] } {
+  const matchedA: string[] = []
+  const matchedB: string[] = []
+  const allSelected = new Set<string>()
+
+  for (const record of records) {
+    const matchesA = matchesExploreGroup(record, context.groupA)
+    const matchesB = matchesExploreGroup(record, context.groupB)
+    if (matchesA) {
+      matchedA.push(record.id)
+      allSelected.add(record.id)
+    }
+    if (matchesB) {
+      matchedB.push(record.id)
+      allSelected.add(record.id)
+    }
+  }
+
+  const selectedSet = new Set(allSelected)
+  const selectedRecords = records.filter((record) => selectedSet.has(record.id))
+
+  return { selected: selectedRecords, all: records }
+}
+
 export function countSessionsWithTransition(
   records: SessionRecord[],
   fromId: number,
