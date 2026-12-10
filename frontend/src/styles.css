@@ -1,5 +1,5 @@
-:root {
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+﻿:root {
+  font-family: var(--font-sans, Arial, Helvetica, sans-serif);
   color: #1e2a36;
   background: #eeefef;
   font-synthesis: none;
@@ -164,9 +164,9 @@ button {
 .filter-label {
   display: block;
   margin-bottom: 6px;
-  color: #566878;
-  font-size: 0.74rem;
-  font-weight: 700;
+  color: var(--wiki-muted);
+  font-size: var(--text-filter);
+  font-weight: var(--weight-semibold);
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -1226,9 +1226,9 @@ button {
 }
 
 .filter-group-title {
-  color: #46596a;
-  font-size: 0.78rem;
-  font-weight: 700;
+  color: var(--wiki-muted);
+  font-size: var(--text-filter);
+  font-weight: var(--weight-semibold);
   letter-spacing: 0.01em;
 }
 
@@ -2924,11 +2924,6 @@ summary:focus-visible {
   stroke-width: 2.2;
 }
 
-.step-node.has-revisit rect {
-  stroke: #c56a1a;
-  stroke-dasharray: 4 2;
-}
-
 .step-node.is-start rect {
   stroke: #2a7f62;
   stroke-width: 2.6;
@@ -3486,9 +3481,9 @@ summary:focus-visible {
 }
 
 .explore-controls .filter-group-title {
-  color: #566878;
-  font-size: 0.74rem;
-  font-weight: 600;
+  color: var(--wiki-muted);
+  font-size: var(--text-filter);
+  font-weight: var(--weight-semibold);
 }
 
 .explore-controls .filter-group label {
@@ -3535,12 +3530,12 @@ summary:focus-visible {
 }
 
 .explore-controls .more-filters > summary::after {
-  content: '▾';
+  content: 'â–¾';
   font-size: 0.6rem;
 }
 
 .explore-controls .more-filters[open] > summary::after {
-  content: '▴';
+  content: 'â–´';
 }
 
 .explore-controls .filter-active-indicator {
@@ -3733,9 +3728,9 @@ summary:focus-visible {
 }
 
 .filter-field-title {
-  color: #566878;
-  font-size: 0.7rem;
-  font-weight: 600;
+  color: var(--wiki-muted);
+  font-size: var(--text-filter);
+  font-weight: var(--weight-semibold);
 }
 
 .filter-checks {
@@ -4143,14 +4138,6 @@ summary:focus-visible {
   font-weight: 700;
 }
 
-.tb-toggle {
-  height: 26px;
-  padding: 2px 10px;
-  border-radius: 4px;
-  font-size: 0.74rem;
-  white-space: nowrap;
-}
-
 /* ---- Control scale: match the density of the graph, drop heavy native borders ---- */
 
 .explore-controls .field-label {
@@ -4186,8 +4173,8 @@ summary:focus-visible {
 }
 
 .explore-controls .filter-field-title {
-  font-size: 0.7rem;
-  font-weight: 600;
+  font-size: var(--text-filter);
+  font-weight: var(--weight-semibold);
 }
 
 .graph-footer .graph-legend .legend-scale-title {
@@ -4743,23 +4730,35 @@ summary:focus-visible {
 .pattern-attribute-option input { grid-row: span 2; margin-top: 3px; }
 .pattern-attribute-name { color: #263b4d; font-size: 0.82rem; font-weight: 700; }
 .pattern-attribute-option small { grid-column: 2; color: #6b7b89; font-size: 0.72rem; line-height: 1.35; }
+.pattern-attribute-option input { grid-row: span 3; }
+.pattern-attribute-fullname { grid-column: 2; color: #7b8995; font-size: 0.7rem; font-weight: 600; }
+.pattern-attribute-category { margin-top: 6px; }
+.pattern-attribute-category:first-child { margin-top: 0; }
+.pattern-attribute-category-label { display: block; padding-bottom: 3px; border-bottom: 1px solid #e1e8ed; color: #31485a; font-size: 0.74rem; font-weight: 700; }
 
 .patterns-advanced { padding: 12px 14px; }
 .patterns-advanced-grid { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; }
-.pattern-toggle { display: flex; align-items: center; gap: 7px; max-width: 340px; color: #425564; font-size: 0.78rem; }
+.pattern-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--wiki-ink); font-size: var(--text-control); white-space: nowrap; }
 .pattern-toggle input { margin: 0; }
 
 .patterns-main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 10px; min-height: 0; height: 100%; }
 .patterns-main.has-focus { grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); }
 .patterns-main.is-maximized { grid-template-columns: minmax(0, 1fr); }
 .patterns-main.is-maximized .patterns-matrix-panel { display: none; }
+.patterns-main.has-details { grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); }
+.patterns-main.has-details.has-focus { grid-template-columns: minmax(250px, 300px) minmax(0, 1fr) minmax(0, 1fr); }
+.patterns-main.has-details.is-maximized { grid-template-columns: minmax(250px, 300px) minmax(0, 1fr); }
 
 .patterns-matrix-panel,
 .patterns-focus-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 .patterns-matrix-panel .panel-heading,
 .patterns-focus-panel .panel-heading { margin-bottom: 8px; flex: 0 0 auto; }
 .patterns-matrix-panel h2,
-.patterns-focus-panel h2 { font-size: 1.05rem; }
+.patterns-focus-panel h2 {
+  font-family: var(--font-serif);
+  font-size: var(--text-detail);
+  font-weight: 400;
+}
 
 .patterns-matrix-area { flex: 1 1 auto; min-height: 320px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .patterns-canvas-wrap { position: relative; flex: 0 0 auto; max-width: 100%; max-height: 100%; border: 1px solid #dde5ec; border-radius: 6px; background: #fbfcfd; overflow: hidden; }
@@ -4769,6 +4768,10 @@ summary:focus-visible {
 .patterns-matrix-legend-note { color: #7b8995; font-weight: 500; }
 .patterns-legend-swatch.is-empty { display: inline-flex; align-items: center; gap: 4px; color: #6b7b89; font-weight: 500; }
 .patterns-legend-swatch.is-empty::before { content: ''; width: 12px; height: 12px; border: 1px solid #c8d3dc; border-radius: 2px; background: #f7f9fb; display: inline-block; }
+.patterns-legend-swatch.is-selection { display: inline-flex; align-items: center; gap: 4px; color: #8a3c1d; font-weight: 600; }
+.patterns-legend-swatch.is-selection::before { content: ''; width: 12px; height: 12px; border: 1px solid #c75133; border-radius: 2px; background: rgba(199, 81, 42, 0.75); display: inline-block; }
+.patterns-matrix-legend-help { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: 1px solid #c5d0d9; border-radius: 50%; color: #536575; font-size: 0.68rem; font-weight: 700; cursor: help; }
+.patterns-matrix-legend-help:focus-visible { outline: 2px solid #1f5d87; outline-offset: 1px; }
 .patterns-toolbar-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; color: #536575; font-size: 0.78rem; }
 .pattern-scope strong { color: #1e2a36; }
 .pattern-missing-note { color: #8a4b2f; font-size: 0.72rem; }
@@ -4794,7 +4797,7 @@ summary:focus-visible {
 .pattern-tooltip { position: fixed; z-index: 60; display: grid; gap: 2px; min-width: 170px; max-width: 280px; padding: 8px 10px; border: 1px solid #b9c7d3; border-radius: 7px; background: #ffffff; box-shadow: 0 8px 24px rgba(21, 43, 61, 0.18); color: #3f5263; font-size: 0.72rem; pointer-events: none; }
 .pattern-tooltip strong { color: #1e2a36; }
 
-.pattern-details { position: absolute; top: 8px; right: 8px; bottom: 8px; z-index: 8; width: min(360px, 92%); overflow: auto; box-shadow: 0 12px 34px rgba(21, 43, 61, 0.2); }
+.pattern-details { position: static; width: auto; min-width: 0; max-height: 100%; overflow: auto; box-shadow: none; align-self: stretch; }
 .pattern-details .panel-heading { margin-bottom: 10px; }
 .pattern-details .panel h2 { font-size: 1.02rem; }
 .pattern-detail-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
@@ -4888,8 +4891,8 @@ summary:focus-visible {
 
 .patterns-controls .filter-field-title,
 .patterns-select > span {
-  font-size: 0.7rem;
-  font-weight: 600;
+  font-size: var(--text-filter);
+  font-weight: var(--weight-semibold);
 }
 
 .patterns-select select,
@@ -5486,30 +5489,40 @@ summary:focus-visible {
 .compare-intro h1 { margin-bottom: 0; }
 .compare-workspace { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 
+.compare-sticky { position: sticky; top: 0; z-index: 30; padding-bottom: 8px; margin-bottom: -8px; background: #eeefef; }
 .compare-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.compare-group-control { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid #dce4ea; border-left: 4px solid #1f5d87; border-radius: 8px; background: #fbfcfd; min-width: 0; }
-.compare-group-control-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.compare-group-id { font-size: 0.72rem; font-weight: 700; color: #566878; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
-.compare-inline-select { flex: 1 1 220px; min-width: 160px; }
-.compare-inline-select select { width: 100%; padding: 5px 8px; border: 1px solid #c5d0d9; border-radius: 6px; background: #fff; color: #1e2a36; font: inherit; font-size: 0.8rem; }
-.compare-group-stats { margin-left: auto; font-size: 0.76rem; color: #536575; white-space: nowrap; }
+.compare-group-control { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border: 1px solid #dce4ea; border-left: 4px solid #1f5d87; border-radius: 8px; background: #fbfcfd; min-width: 0; }
+.compare-group-control .compare-group-swatch { margin-left: 2px; }
+.compare-group-id { flex: 0 0 auto; font-size: 0.72rem; font-weight: 700; color: #566878; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+.compare-inline-select { flex: 1 1 200px; min-width: 120px; }
+.compare-inline-select select { width: 100%; height: 30px; padding: 0 8px; border: 1px solid #c5d0d9; border-radius: 6px; background: #fff; color: #1e2a36; font: inherit; font-size: 0.8rem; }
+.compare-group-stats { flex: 0 0 auto; margin-left: auto; font-size: 0.76rem; color: #536575; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .compare-group-stats strong { color: #1e2a36; font-size: 0.88rem; }
-.compare-group-control-bottom { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
-.compare-group-desc { color: #6b7b89; font-size: 0.72rem; flex: 1 1 180px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .compare-inline-param { display: inline-flex; align-items: center; gap: 5px; font-size: 0.72rem; color: #566878; font-weight: 700; white-space: nowrap; }
 .compare-inline-param input, .compare-inline-param select { width: auto; min-width: 64px; padding: 4px 6px; border: 1px solid #c5d0d9; border-radius: 6px; background: #fff; color: #1e2a36; font: inherit; font-size: 0.78rem; font-weight: 400; }
 .compare-inline-param input[type="number"] { width: 72px; }
 .compare-inline-param-compact input[type="number"] { width: 60px; }
 .compare-param-unit { color: #6b7b89; font-weight: 400; }
-.compare-pattern-note-inline { font-size: 0.72rem; color: #6b4a2a; background: #f3ece3; padding: 2px 7px; border-radius: 999px; }
-.compare-inline-warning { font-size: 0.7rem; color: #8a4b2f; }
+.compare-pattern-note-inline { flex: 0 1 auto; min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.72rem; color: #6b4a2a; background: #f3ece3; padding: 2px 7px; border-radius: 999px; }
+.compare-inline-warning { flex: 0 0 auto; font-size: 0.7rem; color: #8a4b2f; white-space: nowrap; }
 
-.compare-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; padding: 8px 10px; border: 1px solid #dce4ea; border-radius: 8px; background: #fbfcfd; }
-.compare-toolbar-field { display: grid; gap: 3px; font-size: 0.72rem; color: #566878; font-weight: 700; min-width: 120px; }
-.compare-toolbar-field select { padding: 6px 8px; border: 1px solid #c5d0d9; border-radius: 6px; background: #fff; font: inherit; font-size: 0.8rem; font-weight: 400; color: #1e2a36; }
-.compare-toolbar-pair { min-width: 180px; flex: 1 1 180px; max-width: 280px; }
-.compare-toolbar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.compare-toolbar-status { width: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.compare-toolbar { display: grid; gap: 8px; padding: 8px 12px; border: 1px solid #dce4ea; border-radius: 8px; background: #fbfcfd; }
+.compare-toolbar-head { display: flex; align-items: center; gap: 10px 14px; min-width: 0; }
+.compare-filter-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 2px 4px 2px 0; border: 0; background: transparent; color: #23333f; font: inherit; font-size: 0.82rem; font-weight: 700; cursor: pointer; }
+.compare-filter-toggle:hover { color: #1f5d87; }
+.compare-chevron { width: 7px; height: 7px; border-right: 2px solid #536575; border-bottom: 2px solid #536575; transform: rotate(-45deg); transition: transform 0.12s ease; }
+.compare-chevron.is-open { transform: rotate(45deg) translate(-1px, -1px); }
+.compare-toolbar-status { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.compare-toolbar-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 14px; margin-left: auto; }
+.compare-filter-fields { display: grid; grid-template-columns: minmax(140px, 180px) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: end; padding-top: 8px; border-top: 1px solid #e8eef2; }
+.compare-toolbar-field { display: grid; gap: 4px; min-width: 0; }
+.compare-toolbar-pair { display: block; min-width: 0; }
+.compare-toolbar-field > span,
+.compare-toolbar .field-label { display: block; margin: 0 0 4px; font-size: 0.72rem; font-weight: 700; color: #566878; line-height: 1.2; }
+.compare-toolbar-field > span { margin: 0; }
+.compare-toolbar select,
+.compare-toolbar .combobox-input { width: 100%; height: 34px; padding: 0 10px; border: 1px solid #c5d0d9; border-radius: 6px; background: #fff; color: #1e2a36; font: inherit; font-size: 0.82rem; font-weight: 400; }
+.compare-toolbar .combobox-input { padding-right: 34px; }
 .compare-status-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; background: #eef3f6; color: #536575; font-size: 0.7rem; }
 .compare-status-pill.is-warning { background: #fbf1e9; color: #8a3c1d; }
 .compare-status-pill.is-neutral { background: #f1f4f6; color: #5a6a78; }
@@ -5544,12 +5557,801 @@ summary:focus-visible {
 .compare-overview-toggle button.is-active { background: #1f5d87; color: #fff; }
 .compare-chart svg { user-select: none; touch-action: pan-y; }
 
+@media (max-width: 1300px) {
+  .compare-hide-narrow { display: none; }
+}
 @media (max-width: 1100px) {
   .compare-groups, .compare-primary-grid { grid-template-columns: minmax(0, 1fr); }
-  .compare-toolbar-pair { max-width: none; }
+  .compare-filter-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .compare-filter-fields > :first-child { grid-column: 1 / -1; }
 }
 @media (max-width: 700px) {
-  .compare-group-control-top { align-items: flex-start; }
+  .compare-group-control { height: auto; flex-wrap: wrap; padding: 6px 10px; }
   .compare-group-stats { margin-left: 0; width: 100%; }
+  .compare-toolbar-head { flex-wrap: wrap; }
   .compare-toolbar-actions { margin-left: 0; width: 100%; }
+  .compare-filter-fields { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---- Explore: edge encodings, minimap, one-line legend ------------------ */
+
+/* Revisit = long dashes, back click = round dots. Different rhythm, not just a different hue. */
+.step-link.is-revisit .step-link-line {
+  stroke-dasharray: 10 5;
+  stroke-linecap: butt;
+}
+
+.step-link.is-back .step-link-line {
+  stroke-dasharray: 0.1 5;
+  stroke-linecap: round;
+}
+
+.legend-line.legend-revisit {
+  border-top: 2px dashed #9a6b25;
+}
+
+.legend-line.legend-back {
+  border-top: 3px dotted #82517d;
+}
+
+.legend-line.legend-highlight {
+  border-top-width: 3px;
+}
+
+/* Minimap is twice as big, so keep it opaque enough not to blend into the graph behind it. */
+.step-minimap-wrap {
+  opacity: 0.95;
+}
+
+.step-minimap-wrap .step-minimap {
+  background: #ffffff;
+  box-shadow: 0 4px 14px rgba(30, 42, 54, 0.18);
+}
+
+/* Legend: single line when it fits, wraps only on narrow windows. */
+.graph-footer .graph-legend {
+  gap: 2px 14px;
+  white-space: nowrap;
+}
+
+.graph-footer .graph-legend span {
+  white-space: nowrap;
+}
+
+/* ---- Explore: refined action, revisit and shortest-route encodings ------ */
+
+/* Revisits are ordinary hyperlink clicks: keep the neutral solid edge and let the
+   amber node marker carry the revisit status. */
+.step-link.is-revisit .step-link-line {
+  stroke: #4a6a80;
+  stroke-dasharray: none;
+  stroke-linecap: butt;
+}
+
+/* Observed transitions that also lie on a theoretical shortest route stay solid and
+   keep their frequency-based width; only the hue changes to teal. */
+.step-link.is-shortest-observed .step-link-line {
+  stroke: #0b7f86;
+  stroke-dasharray: none;
+  opacity: 1;
+}
+
+/* Focus and context: unrelated navigation stays visible but recedes. */
+.step-link.is-shortest-muted {
+  opacity: 0.16;
+}
+
+.step-node.is-shortest-muted {
+  opacity: 0.32;
+}
+
+.legend-line.legend-shortest-observed {
+  border-top: 3px solid #0b7f86;
+}
+
+.legend-line.legend-shortest-theoretical {
+  border-top: 3px dashed #0b7f86;
+}
+
+/* Compact, non-overlapping shortest-route information area. */
+.shortest-route-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  flex-shrink: 0;
+  margin: 0 0 6px;
+  padding: 5px 10px;
+  border: 1px solid #cfe3e4;
+  border-left: 4px solid #0b7f86;
+  border-radius: 6px;
+  background: #f3fbfb;
+  color: #1f3d40;
+  font-size: 0.74rem;
+}
+
+.shortest-route-info strong {
+  color: #0b7f86;
+  font-size: 0.76rem;
+}
+
+.shortest-route-info-note {
+  flex: 1 1 320px;
+  color: #4e6569;
+  font-size: 0.7rem;
+}
+
+.shortest-route-info-details {
+  flex: 1 1 100%;
+  font-size: 0.7rem;
+}
+
+.shortest-route-info-details summary {
+  cursor: pointer;
+  color: #0b7f86;
+  font-weight: 600;
+}
+
+.shortest-route-info-sequence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shortest-route-info-sequence li {
+  color: #35565a;
+}
+
+
+/* Wikipedia-inspired presentation layer. Keep visualization encodings separate. */
+:root {
+  --wiki-paper: #ffffff;
+  --wiki-surface: #f8f9fa;
+  --wiki-ink: #202122;
+  --wiki-muted: #54595d;
+  --wiki-line: #c8ccd1;
+  --wiki-link: #3366cc;
+  --wiki-heading: "Linux Libertine", "Libertine", Georgia, "Times New Roman", serif;
+  --wiki-body: Arial, Helvetica, sans-serif;
+  --wiki-radius: 3px;
+  --wiki-range-input: 64px;
+  /* Typography tokens: brand + section headings are serif; every functional
+     surface (controls, chart text, labels, tables, tooltips) is sans. */
+  --font-serif: var(--wiki-heading);
+  --font-sans: var(--wiki-body);
+  --text-brand: clamp(2rem, 3vw, 2.25rem);
+  --text-section: 1.25rem;
+  --text-detail: 1.125rem;
+  --text-subsection: 1rem;
+  --text-nav: 0.9375rem;
+  --text-chart-title: 0.875rem;
+  --text-filter: 0.75rem;
+  --text-control: 0.8125rem;
+  --text-axis-title: 0.75rem;
+  --text-axis-tick: 0.6875rem;
+  --text-legend: 0.75rem;
+  --text-tooltip: 0.75rem;
+  --text-instruction: 0.75rem;
+  --text-body: 0.8125rem;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  color: var(--wiki-ink);
+  background: var(--wiki-paper);
+}
+body, .app-shell, .app-main { background: var(--wiki-paper); }
+.top-bar {
+  align-items: center;
+  max-width: none;
+  background: var(--wiki-paper);
+  border-bottom: 1px solid var(--wiki-line);
+  padding: 10px 24px;
+  gap: 16px;
+}
+.brand h1, .app-header h1 {
+  font-family: var(--font-serif);
+  font-size: var(--text-brand);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  margin: 0;
+  color: var(--wiki-ink);
+}
+.brand-subtitle { display: block; font-size: var(--text-instruction); color: var(--wiki-muted); margin-top: 3px; }
+.page-nav { gap: 18px; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.page-nav-link {
+  padding: 9px 3px;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--wiki-link);
+  font-weight: 500;
+}
+.page-nav-link:hover { color: var(--wiki-link); background: transparent; text-decoration: underline; }
+.page-nav-link.is-active { color: var(--wiki-ink); background: transparent; border-bottom-color: var(--wiki-link); font-weight: 600; }
+.wiki-view-heading { display: flex; flex: 0 0 auto; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; padding: 2px 0 7px; border-bottom: 1px solid var(--wiki-line); }
+.wiki-view-heading h2 { font: 400 var(--text-section)/1.2 var(--font-serif); margin: 0; color: var(--wiki-ink); }
+.wiki-view-heading p { margin: 0; color: var(--wiki-muted); font-size: var(--text-instruction); }
+.panel { border-color: var(--wiki-line); border-radius: 2px; box-shadow: none; background: var(--wiki-paper); }
+.panel-heading h2, .page-intro h1 {
+  font-family: var(--font-serif); font-weight: 400; color: var(--wiki-ink); letter-spacing: 0;
+}
+.patterns-matrix-title {
+  font-family: var(--font-sans); font-size: var(--text-chart-title); font-weight: var(--weight-semibold);
+}
+.patterns-matrix-title span { font-family: var(--font-sans); color: var(--wiki-muted); }
+.patterns-controls, .explore-controls { border-bottom-color: var(--wiki-line); }
+.patterns-controls, .explore-controls { background: var(--wiki-surface); padding: 8px 10px; }
+.patterns-matrix-panel, .patterns-focus-panel { background: transparent; border: 0; }
+.patterns-main.has-focus .patterns-focus-panel { border-left: 1px solid var(--wiki-line); }
+.compare-sticky { background: var(--wiki-paper); }
+.compare-group-control { border-radius: 0; border-top-color: transparent; border-right-color: transparent; border-bottom-color: var(--wiki-line); background: var(--wiki-paper); }
+.compare-toolbar, .compare-settings, .compare-details-panel, .compare-zoom-bar, .explore-summary-strip {
+  border: 0; border-bottom: 1px solid var(--wiki-line); border-radius: 0; background: var(--wiki-surface); box-shadow: none;
+}
+.compare-primary-grid { column-gap: 22px; row-gap: 14px; }
+.compare-chart { border: 0; border-top: 1px solid var(--wiki-line); border-radius: 0; background: var(--wiki-paper); padding: 8px 4px 4px; }
+.compare-chart figcaption { color: var(--wiki-ink); }
+.compare-chart figcaption small, .subtle, .footnote { color: var(--wiki-muted); }
+.explore-views > .graph-panel { border: 0; border-radius: 0; box-shadow: none; background: var(--wiki-paper); padding: 4px 0; }
+.step-diagram-canvas { border: 1px solid var(--wiki-line); border-radius: 2px; background: var(--wiki-paper); }
+.graph-footer { border-top: 1px solid var(--wiki-line); padding-top: 6px; }
+.secondary-button, .link-button, .patterns-controls .secondary-button, .tb-group .secondary-button, .step-minimap-toggle {
+  border-radius: 2px; border-color: #a2a9b1; color: var(--wiki-ink); background: var(--wiki-surface); box-shadow: none;
+}
+.secondary-button:hover:not(:disabled), .link-button:hover { background: #eaecf0; }
+.text-button, .compare-filter-toggle:hover { color: var(--wiki-link); }
+/* Style input chrome only; do not recolor selected states or plot marks. */
+.app-main :is(select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"])) {
+  border-radius: 2px; border-color: #a2a9b1;
+}
+.app-main :is(button, select, input, a):focus-visible, .page-nav-link:focus-visible { outline: 2px solid var(--wiki-link); outline-offset: 2px; }
+@media (max-width: 700px) {
+  .top-bar { flex-wrap: wrap; padding: 10px 12px; gap: 8px; }
+  .page-nav { gap: 16px; }
+  .brand h1 { font-size: 1.7rem; }
+  .wiki-view-heading h2 { font-size: 1.3rem; }
+}
+
+
+/* ==========================================================================
+   Consistency layer (all pages). Presentation only: no visual encodings,
+   node shapes, or data colours are changed here.
+   ========================================================================== */
+
+/* ---- Typography: serif for brand + major headings, sans for everything else ---- */
+:root { font-family: var(--wiki-body); }
+button, input, select, textarea { font-family: inherit; }
+/* SVG text inherits from the document; this makes that explicit for every chart and graph. */
+svg text { font-family: var(--wiki-body); }
+.brand h1, .app-header h1, .page-intro h1, .wiki-view-heading h2, .panel-heading h2 {
+  font-family: var(--font-serif);
+}
+.pattern-tooltip, .compare-chart, .step-diagram-canvas, .graph-footer, .graph-legend { font-family: var(--wiki-body); }
+
+/* ---- Workspace: one margin and one gap on every page ---- */
+.app-main { padding: 10px 18px 12px; }
+.page-layout, .explore-layout, .patterns-page, .compare-layout { gap: 10px; }
+.page-layout:not(.explore-layout) { padding-right: 0; scrollbar-gutter: stable; }
+.compare-workspace { gap: 10px; }
+
+/* ---- Shared filter toolbar (Patterns, Compare, Explore) ---- */
+.filter-toolbar { display: grid; gap: 8px; min-width: 0; }
+.filter-toolbar-head { display: flex; align-items: center; gap: 8px 14px; min-width: 0; min-height: 28px; }
+.filter-toggle {
+  display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto;
+  padding: 2px 4px 2px 0; border: 0; background: transparent; color: var(--wiki-ink);
+  font: inherit; font-size: 0.82rem; font-weight: 700; cursor: pointer;
+}
+.filter-toggle:hover { color: var(--wiki-link); }
+.filter-chevron {
+  width: 7px; height: 7px; border-right: 2px solid var(--wiki-muted); border-bottom: 2px solid var(--wiki-muted);
+  transform: rotate(-45deg); transition: transform 0.12s ease;
+}
+.filter-chevron.is-open { transform: rotate(45deg) translate(-1px, -1px); }
+.filter-toolbar-status { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.filter-toolbar-actions { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.filter-toolbar-fields { min-width: 0; }
+.filter-chip {
+  display: inline-flex; align-items: center; max-width: 280px; padding: 1px 7px;
+  border: 1px solid var(--wiki-line); border-radius: var(--wiki-radius);
+  background: var(--wiki-paper); color: var(--wiki-muted);
+  font-size: 0.72rem; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.filter-chip.is-good { background: #e4f2e8; border-color: #bcd9c6; color: #23613a; }
+.filter-chip.is-warn { background: #fff5e8; border-color: #ecd2ac; color: #8a4f12; }
+.filter-toolbar .filter-count { margin: 0; }
+
+/* Explore: selectors on top (always visible), the shared toolbar beneath. */
+.explore-controls { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.explore-controls .filter-panel { display: block; }
+.explore-controls .filter-row { gap: 6px 20px; }
+.explore-controls .filter-toolbar-head { padding-top: 2px; }
+
+/* Compare / Patterns hosts keep their band look; the toolbar supplies the layout. */
+.compare-toolbar { gap: 0; }
+.compare-toolbar .filter-toolbar-fields { padding-top: 2px; }
+.patterns-controls { gap: 8px; }
+.patterns-controls-row { justify-content: flex-start; }
+
+/* ---- Range inputs: same width for min and max, wide enough for "Any" ---- */
+.filter-range input[type='number'],
+.explore-controls .filter-row input[type='number'],
+.patterns-controls .patterns-range input[type='number'],
+.compare-inline-param-compact input[type='number'] { width: var(--wiki-range-input); min-width: var(--wiki-range-input); }
+.explore-controls .filter-row select { min-width: 84px; }
+.filter-range input::placeholder, .patterns-range input::placeholder { color: #72777d; opacity: 1; }
+
+/* ---- Buttons: primary (filled) > secondary (bordered) > text (tertiary actions) ---- */
+.primary-button, .secondary-button, .text-button, .link-button { font: inherit; font-size: 0.78rem; }
+.secondary-button, .patterns-controls .secondary-button, .filter-toolbar .secondary-button {
+  height: 28px; padding: 0 10px; border: 1px solid #a2a9b1; border-radius: var(--wiki-radius);
+  background: var(--wiki-surface); color: var(--wiki-ink); box-shadow: none; white-space: nowrap;
+}
+.secondary-button[aria-expanded='true'], .secondary-button.is-active { background: #eaecf0; border-color: #72777d; }
+.text-button { padding: 2px 4px; border: 0; background: transparent; color: var(--wiki-link); }
+.text-button:hover:not(:disabled) { text-decoration: underline; }
+.text-button:disabled { color: #a2a9b1; cursor: default; }
+
+/* ---- Borders and radii: subtle, 2–4px everywhere ---- */
+.panel, .compare-toolbar, .compare-chart, .compare-group-control, .step-diagram-canvas,
+.explore-views > .graph-panel, .patterns-attributes, .patterns-advanced { border-radius: var(--wiki-radius); }
+.compare-toolbar { border: 1px solid var(--wiki-line); }
+.app-main :is(select, input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color'])),
+.compare-toolbar select, .compare-toolbar .combobox-input, .compare-inline-select select,
+.compare-inline-param input, .compare-inline-param select, .patterns-select select, .patterns-select input,
+.explore-controls .combobox-input { border-radius: var(--wiki-radius); border-color: #a2a9b1; }
+.pattern-tooltip { border-radius: var(--wiki-radius); border-color: var(--wiki-line); box-shadow: 0 2px 8px rgba(32, 33, 34, 0.18); }
+.compare-pattern-note-inline { border-radius: var(--wiki-radius); }
+
+/* ---- Neutral visualization surfaces ---- */
+.compare-chart, .step-diagram-canvas, .patterns-matrix-area, .patterns-canvas-wrap { background: var(--wiki-paper); }
+.patterns-matrix-panel, .patterns-focus-panel { background: var(--wiki-paper); }
+
+/* ---- Collapsible section headings (Step details reuses the Filters chevron) ---- */
+.compare-details-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.compare-details-heading .filter-toggle { font-size: 0.84rem; }
+.compare-step-summary { margin-top: 4px; }
+.compare-details-panel .compare-details-header { gap: 4px 12px; }
+
+/* ---- One segmented-control style for Compare and Patterns ---- */
+.pattern-segmented,
+.compare-overview-toggle {
+  display: inline-flex; align-items: center; border: 1px solid var(--wiki-line);
+  border-radius: var(--wiki-radius); overflow: hidden; background: var(--wiki-paper);
+}
+.pattern-segmented button,
+.compare-overview-toggle button {
+  padding: 3px 10px; border: 0; border-right: 1px solid var(--wiki-line);
+  background: var(--wiki-paper); color: var(--wiki-muted);
+  font: inherit; font-size: 0.72rem; font-weight: 700; cursor: pointer;
+}
+.pattern-segmented button:last-child,
+.compare-overview-toggle button:last-child { border-right: 0; }
+.pattern-segmented button.is-active,
+.compare-overview-toggle button.is-active { background: var(--wiki-link); color: var(--wiki-paper); }
+
+/* ---- Patterns: keep Maximize/Close on the heading row and tighten spacing ---- */
+.patterns-focus-panel .panel-heading { align-items: center; margin-bottom: 4px; }
+.patterns-focus-panel .heading-actions { flex-wrap: nowrap; }
+.pattern-focus { gap: 4px; }
+.compare-workspace { gap: 8px; }
+
+/* ==========================================================================
+   Final typography scale (all pages). Sizes and weights are centralised in
+   the `--text-*` / `--weight-*` tokens; serif is reserved for branding and
+   major section headings, while all functional UI stays sans.
+   ========================================================================== */
+
+/* ---- Branding and navigation ---- */
+.top-bar .brand h1,
+.app-header h1 {
+  font-family: var(--font-serif);
+  font-size: var(--text-brand);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.app-shell .brand-subtitle {
+  font-family: var(--font-sans);
+  font-size: var(--text-instruction);
+}
+.app-shell .page-nav-link {
+  font-family: var(--font-sans);
+  font-size: var(--text-nav);
+  font-weight: 500;
+}
+.app-shell .page-nav-link.is-active { font-weight: var(--weight-semibold); }
+
+/* ---- Major section headings (serif) ---- */
+.app-main .page-intro h1,
+.app-main .wiki-view-heading h2,
+.app-main .panel .panel-heading h2 {
+  font-family: var(--font-serif);
+  font-size: var(--text-section);
+  font-weight: 400;
+  line-height: 1.25;
+  letter-spacing: 0;
+}
+.app-main .page-intro p:last-child,
+.app-main .wiki-view-heading p {
+  font-family: var(--font-sans);
+  font-size: var(--text-instruction);
+  color: var(--wiki-muted);
+}
+.app-main .eyebrow {
+  font-family: var(--font-sans);
+  font-size: var(--text-axis-tick);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.08em;
+}
+
+/* ---- Detail headings (sans) ---- */
+.app-main .node-context-header h2,
+.app-main .patterns-focus-panel .panel-heading h2,
+.app-main .patterns-details .panel-heading h2,
+.app-main .patterns-controls .panel-heading h2,
+.app-main .explore-controls .panel-heading h2 {
+  font-family: var(--font-sans);
+  font-size: var(--text-detail);
+  font-weight: var(--weight-semibold);
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+.app-main .panel h3,
+.app-main .compare-group-header h3,
+.app-main .step-detail h3,
+.app-main .node-choice-heading h3,
+.app-main .compare-step-inspector-heading h3,
+.app-main .support-panel h3,
+.app-main .overlap-grid h3,
+.app-main .node-context-section h3 {
+  font-family: var(--font-sans);
+  font-size: var(--text-subsection);
+  font-weight: var(--weight-semibold);
+  line-height: 1.35;
+}
+.app-main .node-context-section h4,
+.app-main .node-choice-subtitle,
+.app-main .matrix-subheading,
+.app-main .compare-details-header strong,
+.app-main .step-session-inspector-heading strong {
+  font-family: var(--font-sans);
+  font-size: var(--text-chart-title);
+  font-weight: var(--weight-semibold);
+}
+
+/* ---- Chart titles ---- */
+.app-main .compare-chart figcaption,
+.app-main .patterns-matrix-column .patterns-matrix-title {
+  font-family: var(--font-sans);
+  font-size: var(--text-chart-title);
+  font-weight: var(--weight-semibold);
+}
+.app-main .patterns-matrix-column .patterns-matrix-title span,
+.app-main .compare-chart figcaption small {
+  font-family: var(--font-sans);
+  font-size: var(--text-axis-tick);
+  font-weight: 400;
+}
+.app-main .compare-chart figcaption small { color: var(--wiki-muted); }
+
+/* ---- Body copy, hints, and secondary explanations ---- */
+.app-main {
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+}
+.app-main :is(
+  .subtle, .footnote, .panel-description, .callout, .placeholder-lane,
+  .field-hint, .filter-scope-heading > small, .compare-field-hint,
+  .compare-group-meta, .compare-settings-note, .compare-chart-note,
+  .compare-pattern-note, .compare-pattern-note-inline, .compare-inline-warning,
+  .compare-inline-caveat, .compare-warning, .compare-details-sub,
+  .compare-step-summary, .compare-empty-inline, .compare-zoom-status,
+  .pattern-focus-hint, .pattern-focus-note, .pattern-missing-note,
+  .patterns-selection-note, .patterns-toolbar-meta, .patterns-range,
+  .pattern-scope, .matrix-view-note, .node-context-help, .node-context-subtitle,
+  .graph-status-line, .graph-footer .graph-status-line, .heatmap-viewport-note,
+  .heatmap-scale-notes, .overview-legend, .ov-hist-note, .ov-rank-note,
+  .session-route, .session-meta, .shortest-route-info-note,
+  .shortest-route-info-details, .shortest-route-strip-note,
+  .shortest-route-strip-message, .step-session-inspector-heading span,
+  .matrix-legend, .graph-legend .legend-filter-note
+) {
+  font-size: var(--text-instruction);
+}
+.app-main .node-context-subtitle,
+.app-main .node-choice-subtitle { font-weight: var(--weight-semibold); }
+
+/* ---- Filter labels (12px semibold) ---- */
+.app-main :is(
+  .field-label, .filter-label, .filter-group-title, .filter-field-title,
+  .compare-field-title, .compare-inline-field, .compare-field, .tb-field,
+  .sort-label, .step-column-label
+) {
+  font-size: var(--text-filter);
+  font-weight: var(--weight-semibold);
+}
+.app-main .filter-scope-heading > span,
+.app-main .compare-toolbar-field > span,
+.app-main .compare-toolbar .field-label,
+.app-main .patterns-controls .field > span,
+.app-main .pattern-scope-control > span,
+.app-main .patterns-select > span,
+.app-main .patterns-controls .filter-field-title,
+.app-main .explore-controls .field-label,
+.app-main .explore-controls .filter-field-title {
+  font-size: var(--text-filter);
+  font-weight: var(--weight-semibold);
+}
+
+/* ---- Buttons, inputs, dropdowns, and checkboxes (13px) ---- */
+.app-main :is(
+  button, input, select, textarea, .primary-button, .secondary-button,
+  .text-button, .link-button, .filter-toggle, .compare-filter-toggle,
+  .combobox-input, .combobox-option, .session-select, .sort-select,
+  .compare-toggle, .compare-toggle-inline, .pattern-toggle,
+  .pattern-inline-toggle, .graph-toggle, .step-path-control,
+  .color-mode-control, .pattern-segmented button,
+  .compare-overview-toggle button, .segmented-control button
+) {
+  font-family: var(--font-sans);
+  font-size: var(--text-control);
+}
+.app-main .filter-checks label,
+.app-main .filter-group label,
+.app-main .explore-controls .filter-checks label,
+.app-main .explore-controls .filter-group label {
+  font-family: var(--font-sans);
+  font-size: var(--text-control);
+  font-weight: 400;
+}
+.app-main .pattern-inline-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--wiki-ink);
+  font-weight: 400;
+  white-space: nowrap;
+}
+.app-main .pattern-inline-toggle input { margin: 0; }
+.app-main .explore-controls .combobox-input,
+.app-main .explore-controls input[type='number'],
+.app-main .explore-controls select,
+.app-main .explore-controls .filter-row select,
+.app-main .explore-controls .filter-row input[type='number'],
+.app-main .explore-controls .more-filters > summary,
+.app-main .compare-toolbar .combobox-input,
+.app-main .compare-toolbar select,
+.app-main .patterns-controls select,
+.app-main .patterns-controls .secondary-button,
+.app-main .patterns-select select,
+.app-main .patterns-select input,
+.app-main .tb-field select,
+.app-main .tb-field input,
+.app-main .compare-inline-param input,
+.app-main .compare-inline-param select,
+.app-main .node-choice-sort select {
+  font-size: var(--text-control);
+}
+
+/* ---- Badges and chips ---- */
+.app-main :is(
+  .badge, .chip, .filter-chip, .pattern-active-chip, .compare-status-pill,
+  .overlap-chip, .shortest-route-chip
+) {
+  font-size: var(--text-filter);
+  font-weight: var(--weight-semibold);
+}
+.app-main :is(.kind-tag, .status-tag, .node-distance-chip) {
+  font-size: var(--text-axis-tick);
+  font-weight: var(--weight-bold);
+}
+
+/* ---- Chart axes, graph labels, and legends ---- */
+.app-main .axis-label,
+.app-main .lane-title,
+.app-main .step-column-label,
+.app-main .graph-node-label,
+.app-main .step-node-label,
+.app-main .step-route-label {
+  font-size: var(--text-axis-title);
+  font-weight: var(--weight-semibold);
+}
+.app-main .tick-label,
+.app-main .action-label,
+.app-main .lane-subtitle,
+.app-main .heatmap .tick text,
+.app-main .heat-count,
+.app-main .graph-node-role,
+.app-main .step-node-role,
+.app-main .step-node-count,
+.app-main .step-route-index,
+.app-main .heatmap-x-tick,
+.app-main .heatmap-y-tick,
+.app-main .heatmap-corner,
+.app-main .heatmap-cell {
+  font-size: var(--text-axis-tick);
+}
+.app-main .graph-node-role,
+.app-main .step-node-role,
+.app-main .step-node-count,
+.app-main .step-route-index,
+.app-main .heatmap-x-tick,
+.app-main .heatmap-y-tick,
+.app-main .heatmap-corner,
+.app-main .heatmap-cell {
+  font-weight: var(--weight-bold);
+}
+.app-main .legend-title,
+.app-main .patterns-matrix-legend-title { font-weight: var(--weight-semibold); }
+.app-main :is(
+  .legend-label, .patterns-matrix-legend, .pattern-focus-legend,
+  .compare-legend, .graph-legend, .heatmap-legend, .timeline-legend,
+  .matrix-legend, .overview-legend, .heatmap-zoom-label,
+  .heatmap-zoom-value
+) {
+  font-size: var(--text-legend);
+}
+.app-main :is(
+  .legend-note, .legend-scale small, .legend-edge-sample small,
+  .legend-edge-scale small, .patterns-matrix-legend-help,
+  .heatmap-scale-notes
+) {
+  font-size: var(--text-axis-tick);
+}
+.app-main .patterns-matrix-legend-note { font-weight: 400; }
+.app-main .patterns-matrix-legend-help { font-weight: var(--weight-bold); }
+
+/* ---- Tooltips ---- */
+.app-main :is(
+  .pattern-tooltip, .heatmap-tooltip, .graph-tooltip, .compare-tooltip,
+  .matrix-hover-card
+) {
+  font-size: var(--text-tooltip);
+}
+.app-main .graph-tooltip strong { font-size: var(--text-control); }
+
+/* ---- Tables ---- */
+.app-main :is(
+  .sequence-table, .inspector-table, .metric-table, .quality-table,
+  .session-preview, .compare-step-table
+) {
+  font-size: var(--text-filter);
+}
+.app-main :is(
+  .sequence-table, .inspector-table, .metric-table, .quality-table,
+  .session-preview, .compare-step-table
+) thead th {
+  font-size: var(--text-axis-tick);
+  font-weight: var(--weight-semibold);
+}
+.app-main .sequence-table tbody th span,
+.app-main .inspector-table tbody th code,
+.app-main .lane-heading code,
+.app-main .lane-cell { font-size: var(--text-filter); }
+.app-main .sequence-cell button { font-size: var(--text-filter); }
+.app-main .compare-cell-support { font-size: var(--text-axis-tick); }
+.app-main .lane-empty { font-size: var(--text-instruction); }
+
+/* ---- Detail and statistics lists ---- */
+.app-main :is(
+  .step-detail, .summary-list, .pair-status-counts, .node-context-metrics,
+  .overview-detail-dl
+) dt {
+  font-size: var(--text-filter);
+  font-weight: var(--weight-semibold);
+}
+.app-main :is(
+  .step-detail, .summary-list, .pair-status-counts, .node-context-metrics,
+  .overview-detail-dl
+) dd {
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+}
+.app-main :is(
+  .definition-list, .quality-list, .quality-definitions, .compare-summary-list
+) dt {
+  font-size: var(--text-filter);
+  font-weight: var(--weight-semibold);
+}
+.app-main :is(
+  .definition-list, .quality-list, .quality-definitions, .compare-summary-list
+) dd {
+  font-size: var(--text-body);
+}
+
+/* ---- Statistics and counts ---- */
+.app-main .filter-summary div,
+.app-main .filter-count,
+.app-main .compare-group-stats {
+  font-size: var(--text-filter);
+}
+.app-main .filter-summary strong,
+.app-main .filter-count strong,
+.app-main .compare-group-stats strong {
+  font-size: var(--text-chart-title);
+  font-weight: var(--weight-bold);
+}
+.app-main .pair-count-badge strong,
+.app-main .explore-controls .pair-count-badge strong {
+  font-size: 1.125rem;
+  font-weight: var(--weight-bold);
+}
+.app-main .pair-count-badge span,
+.app-main .explore-controls .pair-count-badge span {
+  font-size: var(--text-axis-tick);
+  font-weight: var(--weight-semibold);
+}
+.app-main .quality-grid span { font-size: var(--text-filter); }
+.app-main .quality-grid strong { font-size: var(--text-subsection); }
+.app-main .filter-panel .filter-count > .filter-note,
+.app-main .filter-note { font-size: var(--text-axis-tick); }
+.app-main .filter-active-indicator { font-size: var(--text-axis-tick); }
+.app-main .step-readout,
+.app-main .lane-heading code { font-size: var(--text-instruction); }
+
+/* ---- Patterns details and controls ---- */
+.app-main .pattern-attribute-name { font-size: var(--text-control); font-weight: var(--weight-semibold); }
+.app-main .pattern-attribute-option small,
+.app-main .pattern-attribute-fullname { font-size: var(--text-axis-tick); }
+.app-main .pattern-attribute-fullname { font-weight: var(--weight-semibold); }
+.app-main .pattern-attribute-category-label { font-size: var(--text-filter); font-weight: var(--weight-semibold); }
+.app-main .pattern-detail-range { font-size: var(--text-instruction); }
+.app-main .pattern-detail-range small { font-size: var(--text-axis-tick); }
+.app-main .pattern-detail-session-meta strong { font-size: var(--text-instruction); }
+.app-main .pattern-detail-session-meta span { font-size: var(--text-axis-tick); }
+.app-main .matrix-stat-label { font-size: var(--text-axis-tick); font-weight: var(--weight-semibold); }
+.app-main .matrix-list-button { font-size: var(--text-instruction); }
+
+/* ---- Compare details and controls ---- */
+.app-main .compare-group-id {
+  font-size: var(--text-axis-tick);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+}
+.app-main .compare-inline-param { font-size: var(--text-filter); font-weight: var(--weight-semibold); }
+.app-main .compare-param-unit { font-weight: 400; }
+.app-main .compare-field select,
+.app-main .compare-field input,
+.app-main .compare-inline-field input { font-weight: 400; }
+.app-main .compare-overview-card strong { font-size: var(--text-chart-title); }
+.app-main .compare-overview-card span { font-size: var(--text-body); }
+.app-main .compare-overview-card small { font-size: var(--text-axis-tick); }
+
+/* ---- Explore node and route details ---- */
+.app-main .node-choice-list li,
+.app-main .node-available-destinations,
+.app-main .node-destination-counts,
+.app-main .node-occurrence-route,
+.app-main .shortest-route-sequence li,
+.app-main .shortest-route-arrow,
+.app-main .shortest-route-info,
+.app-main .execute-route,
+.app-main .path-step span { font-size: var(--text-instruction); }
+.app-main .node-choice-frequency,
+.app-main .node-choice-summary,
+.app-main .node-choice-distance,
+.app-main .node-destination-counts,
+.app-main .shortest-route-strip-heading strong { font-size: var(--text-axis-tick); }
+.app-main .node-distance-value,
+.app-main .path-step strong { font-size: var(--text-body); font-weight: var(--weight-semibold); }
+.app-main .path-step small,
+.app-main .path-step em,
+.app-main .shortest-route-index,
+.app-main .node-distance-chip { font-size: var(--text-axis-tick); }
+.app-main .shortest-route-info strong { font-size: var(--text-instruction); }
+.app-main .graph-drawer-bar { font-size: var(--text-instruction); font-weight: var(--weight-semibold); }
+
+/* The contributing-sessions chart spans the full workspace width while the
+   trajectory charts share a 2 × 2 grid. Its user units are therefore half-size
+   on wide screens; when the grid stacks to one column, restore the shared SVG
+   sizes so axis titles stay one step above ticks. */
+.compare-support-chart svg text { font-size: 5.5px; }
+.compare-support-chart svg .axis-title { font-size: 6px; }
+@media (max-width: 1100px) {
+  .compare-support-chart svg text { font-size: 11px; }
+  .compare-support-chart svg .axis-title { font-size: 12px; }
 }

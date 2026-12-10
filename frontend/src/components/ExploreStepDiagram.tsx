@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
@@ -6,14 +6,15 @@ import type {
 } from 'react'
 import { select, zoom, zoomIdentity } from 'd3'
 import type { ZoomBehavior, ZoomTransform } from 'd3'
+import { canvasFont } from '../lib/chartTheme'
 import { orderStepColumnsByBarycenter, stepNodeKey } from '../lib/navigationGraph'
 import { ExploreNodeInspector } from './ExploreNodeInspector'
 import { ExploreSessionInspector } from './ExploreSessionInspector'
-import { ShortestRouteStrip } from './ShortestRouteStrip'
 import {
   distancesToTarget,
   occurrenceRoute,
   type LinkGraph,
+  type ShortestPathSubgraph,
 } from '../lib/shortestPath'
 import {
   centeredTransform,
@@ -68,13 +69,12 @@ interface ExploreStepDiagramProps {
   outDegreeDomainMax: number
   minTransitionSessions: number
   onChangeMinTransitionSessions: (value: number) => void
-  controlsOpen: boolean
-  onToggleControls: () => void
   articleIdentifiers: string[]
   articleOutLinks: Array<string[] | null>
   articleCategories: Array<string[] | null>
   articleTextWordCount: Array<number | null>
   linkGraph: LinkGraph
+  shortestSubgraph: ShortestPathSubgraph
   selectedOccurrences: SelectedOccurrence[]
   onChangeSelectedOccurrences: (occurrences: SelectedOccurrence[]) => void
   inspectedRouteSessionId: string | null
@@ -100,16 +100,37 @@ interface Position {
   height: number
 }
 
+interface ShortestOverlayNode {
+  key: string
+  articleId: number
+  step: number
+  position: Position
+  theoretical: boolean
+}
+
+interface ShortestOverlayEdge {
+  from: ShortestOverlayNode
+  to: ShortestOverlayNode
+  observed: boolean
+}
+
+interface ShortestOverlay {
+  nodes: ShortestOverlayNode[]
+  edges: ShortestOverlayEdge[]
+}
+
 const COLUMN_WIDTH = 172
 const ROW_HEIGHT = 40
 const HEADER_HEIGHT = 40
 const NODE_WIDTH = 134
 const NODE_HEIGHT = 26
-const MINIMAP_WIDTH = 240
-const MINIMAP_HEIGHT = 110
+const MINIMAP_WIDTH = 480
+const MINIMAP_HEIGHT = 220
+const MIN_PANEL_HEIGHT = 480
+const ROUTE_COLOR = '#0b7f86'
 
-// Keep in sync with .step-node-label in styles.css (0.72rem, weight 600).
-const LABEL_FONT = '600 11.5px Inter, ui-sans-serif, system-ui, sans-serif'
+// Keep in sync with .step-node-label / .graph-node-label in styles.css (12px, weight 600).
+const LABEL_FONT = canvasFont(12, 600)
 const LABEL_WIDTH_SAFETY = 0.94
 const NODE_PAD = 7
 const ROLE_ICON_SIZE = 12
@@ -184,16 +205,27 @@ function LegendRoleIcon({ role }: { role: NodeRole }) {
   )
 }
 
-function linkPath(link: StepLinkStats, positions: Map<string, Position>): string {
+function linkPath(link: StepLinkStats, positions: Map<string, Position>, offset = 0): string {
   const source = positions.get(link.fromKey)
   const target = positions.get(link.toKey)
   if (!source || !target) {
     return ''
   }
-  const startX = source.x + source.width
-  const startY = source.y + source.height / 2
-  const endX = target.x
-  const endY = target.y + target.height / 2
+  let startX = source.x + source.width
+  let startY = source.y + source.height / 2
+  let endX = target.x
+  let endY = target.y + target.height / 2
+  if (offset !== 0) {
+    const dx = endX - startX
+    const dy = endY - startY
+    const length = Math.hypot(dx, dy) || 1
+    const nx = (-dy / length) * offset
+    const ny = (dx / length) * offset
+    startX += nx
+    startY += ny
+    endX += nx
+    endY += ny
+  }
   return `M ${startX.toFixed(1)} ${startY.toFixed(1)} L ${endX.toFixed(1)} ${endY.toFixed(1)}`
 }
 
@@ -230,13 +262,12 @@ export function ExploreStepDiagram({
   outDegreeDomainMax,
   minTransitionSessions,
   onChangeMinTransitionSessions,
-  controlsOpen,
-  onToggleControls,
   articleIdentifiers,
   articleOutLinks,
   articleCategories,
   articleTextWordCount,
   linkGraph,
+  shortestSubgraph,
   selectedOccurrences,
   onChangeSelectedOccurrences,
   inspectedRouteSessionId,
@@ -246,6 +277,7 @@ export function ExploreStepDiagram({
   onSendSessionToCompare,
   onClearSelection,
 }: ExploreStepDiagramProps) {
+  const panelRef = useRef<HTMLElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
   const zoomRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null)
@@ -253,13 +285,14 @@ export function ExploreStepDiagram({
   const pairRef = useRef<string | null>(null)
   const minimapDraggingRef = useRef(false)
   const [size, setSize] = useState({ width: 960, height: 560 })
+  const [panelHeight, setPanelHeight] = useState<number | null>(null)
   const [transform, setTransform] = useState<ZoomTransform>(zoomIdentity)
   const [highlightedSessionId, setHighlightedSessionId] = useState<string | null>(primarySessionId)
   const [hoveredNode, setHoveredNode] = useState<StepNodeStats | null>(null)
   const [hoveredLink, setHoveredLink] = useState<StepLinkStats | null>(null)
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
   const [showMinimap, setShowMinimap] = useState(true)
-  const [showGlobalRoute, setShowGlobalRoute] = useState(false)
+  const [showShortestRoutes, setShowShortestRoutes] = useState(false)
   const [showShortestRouteFromHere, setShowShortestRouteFromHere] = useState(false)
   const [panelHoveredDestinationId, setPanelHoveredDestinationId] = useState<string | null>(null)
   const [colorMode, setColorMode] = useState<NodeColorMode>('frequency')
@@ -343,10 +376,15 @@ export function ExploreStepDiagram({
     }
   }, [data.columns, data.links])
 
+  // Shortest possible route drawn inside the step-aligned graph: hop i sits in the column of
+
   const pairKey = `${startId ?? -1}:${targetId ?? -1}`
+  // Twice the former size, but never more than ~40% of the canvas so it cannot swallow short viewports.
+  const minimapWidth = Math.min(MINIMAP_WIDTH, Math.max(160, Math.round(size.width * 0.4)))
+  const minimapHeight = Math.min(MINIMAP_HEIGHT, Math.max(80, Math.round(size.height * 0.4)))
   const minimap = useMemo(
-    () => minimapGeometry(layout, MINIMAP_WIDTH, MINIMAP_HEIGHT),
-    [layout],
+    () => minimapGeometry(layout, minimapWidth, minimapHeight),
+    [layout, minimapWidth, minimapHeight],
   )
   const minimapViewport = useMemo(
     () => (
@@ -442,6 +480,184 @@ export function ExploreStepDiagram({
     ? null
     : linkGraph.idByIdentifier.get(panelHoveredDestinationId) ?? null
   const sessionPathVisible = selectedNodeKey === null && highlightedPath !== null
+
+  // Theoretical overall shortest routes placed on the observed step grid. Positions of
+  // already observed occurrences are reused so toggling the overlay keeps the mental map.
+  const shortestOverlay = useMemo<ShortestOverlay | null>(() => {
+    if (!showShortestRoutes || shortestSubgraph.status !== 'ok') {
+      return null
+    }
+    const observedHyperlinkKeys = new Set<string>()
+    for (const link of data.links) {
+      if (link.kind !== 'back') {
+        observedHyperlinkKeys.add(`${link.fromStep}:${link.fromArticleId}>${link.toStep}:${link.toArticleId}`)
+      }
+    }
+    const columnIndexByStep = new Map(
+      layout.orderedColumns.map((column, index) => [column.step, index]),
+    )
+    const nodes: ShortestOverlayNode[] = []
+    const nodeByKey = new Map<string, ShortestOverlayNode>()
+    const steps = [...shortestSubgraph.nodesByStep.keys()].sort((left, right) => left - right)
+    for (const step of steps) {
+      const articleIds = shortestSubgraph.nodesByStep.get(step) ?? []
+      const columnIndex = columnIndexByStep.get(step)
+      const columnX = columnIndex !== undefined
+        ? 32 + columnIndex * COLUMN_WIDTH
+        : 32 + step * COLUMN_WIDTH
+      let nextRow = columnIndex !== undefined
+        ? layout.orderedColumns[columnIndex].nodeKeys.length
+        : 0
+      for (const articleId of articleIds) {
+        const key = stepNodeKey(step, articleId)
+        const existing = layout.positions.get(key)
+        const position = existing ?? {
+          x: columnX,
+          y: HEADER_HEIGHT + nextRow * ROW_HEIGHT,
+          width: NODE_WIDTH,
+          height: NODE_HEIGHT,
+        }
+        if (!existing) {
+          nextRow += 1
+        }
+        const overlayNode: ShortestOverlayNode = {
+          key,
+          articleId,
+          step,
+          position,
+          theoretical: existing === undefined,
+        }
+        nodes.push(overlayNode)
+        nodeByKey.set(key, overlayNode)
+      }
+    }
+    const edges: ShortestOverlayEdge[] = []
+    for (const edge of shortestSubgraph.edges) {
+      const from = nodeByKey.get(stepNodeKey(edge.fromStep, edge.from))
+      const to = nodeByKey.get(stepNodeKey(edge.toStep, edge.to))
+      if (!from || !to) {
+        continue
+      }
+      const observed = observedHyperlinkKeys.has(
+        `${edge.fromStep}:${edge.from}>${edge.toStep}:${edge.to}`,
+      )
+      edges.push({ from, to, observed })
+    }
+    return { nodes, edges }
+  }, [showShortestRoutes, shortestSubgraph, layout, data.links])
+
+  const shortestEdgeKeySet = useMemo(() => {
+    const set = new Set<string>()
+    if (!showShortestRoutes || shortestSubgraph.status !== 'ok') {
+      return set
+    }
+    for (const edge of shortestSubgraph.edges) {
+      set.add(`${edge.fromStep}:${edge.from}>${edge.toStep}:${edge.to}`)
+    }
+    return set
+  }, [showShortestRoutes, shortestSubgraph])
+
+  function linkOnShortestRoute(link: StepLinkStats): boolean {
+    return link.kind !== 'back'
+      && shortestEdgeKeySet.has(`${link.fromStep}:${link.fromArticleId}>${link.toStep}:${link.toArticleId}`)
+  }
+
+  const shortestMemberNodeKeys = useMemo(() => {
+    const set = new Set<string>()
+    if (!showShortestRoutes || shortestSubgraph.status !== 'ok') {
+      return set
+    }
+    for (const node of shortestOverlay?.nodes ?? []) {
+      if (!node.theoretical) {
+        set.add(node.key)
+      }
+    }
+    return set
+  }, [showShortestRoutes, shortestSubgraph, shortestOverlay])
+
+  const hyperlinkPairKeys = useMemo(
+    () => new Set(
+      data.links
+        .filter((link) => link.kind !== 'back')
+        .map((link) => `${link.fromKey}>${link.toKey}`),
+    ),
+    [data.links],
+  )
+
+  // Aggregate action-type counts for the same article-to-article transition at a step,
+  // so a mixed transition is not presented as exclusively forward or back.
+  const transitionActionMix = useMemo(() => {
+    const mix = new Map<string, { forward: number; revisit: number; back: number }>()
+    for (const link of data.links) {
+      const key = `${link.fromStep}:${link.fromArticleId}>${link.toStep}:${link.toArticleId}`
+      const entry = mix.get(key) ?? { forward: 0, revisit: 0, back: 0 }
+      entry[link.kind] += link.sessionCount
+      mix.set(key, entry)
+    }
+    return mix
+  }, [data.links])
+
+  // Constructed route overlay for the "shortest route from here" inspector action.
+  const routeOverlay = useMemo(() => {
+    const route = showShortestRouteFromHere && inspectedNode && shortestRouteFromHere
+      ? { articleIds: shortestRouteFromHere.articleIds, startStep: inspectedNode.step }
+      : null
+    if (!route || route.articleIds.length === 0) {
+      return null
+    }
+    const hops: Array<{ articleId: number; step: number; position: Position; isGhost: boolean }> = []
+    for (let index = 0; index < route.articleIds.length; index += 1) {
+      const articleId = route.articleIds[index]
+      const step = route.startStep + index
+      const existing = layout.positions.get(stepNodeKey(step, articleId))
+      if (existing) {
+        hops.push({ articleId, step, position: existing, isGhost: false })
+        continue
+      }
+      const columnIndex = layout.orderedColumns.findIndex((column) => column.step === step)
+      if (columnIndex < 0) {
+        break
+      }
+      hops.push({
+        articleId,
+        step,
+        isGhost: true,
+        position: {
+          x: 32 + columnIndex * COLUMN_WIDTH,
+          y: HEADER_HEIGHT + layout.orderedColumns[columnIndex].nodeKeys.length * ROW_HEIGHT,
+          width: NODE_WIDTH,
+          height: NODE_HEIGHT,
+        },
+      })
+    }
+    return hops.length > 0 ? { hops, firstStep: route.startStep } : null
+  }, [showShortestRouteFromHere, inspectedNode, shortestRouteFromHere, layout])
+
+
+  // Size the whole panel (toolbar + canvas + legend) to the space left below the filters,
+  // so the canvas, minimap and legend are visible together without scrolling.
+  useLayoutEffect(() => {
+    const panel = panelRef.current
+    if (!panel) {
+      return
+    }
+    function update() {
+      if (!panel) {
+        return
+      }
+      const top = panel.getBoundingClientRect().top + window.scrollY
+      const next = Math.max(MIN_PANEL_HEIGHT, Math.round(window.innerHeight - top - 12))
+      setPanelHeight((current) => (current === next ? current : next))
+    }
+    update()
+    window.addEventListener('resize', update)
+    const observer = new ResizeObserver(update)
+    observer.observe(document.body)
+    return () => {
+      window.removeEventListener('resize', update)
+      observer.disconnect()
+    }
+  }, [])
 
   useEffect(() => {
     const element = containerRef.current
@@ -821,17 +1037,13 @@ export function ExploreStepDiagram({
   }
 
   return (
-    <section className="panel graph-panel" aria-label="Step-aligned navigation diagram">
-      <div className="graph-toolbar-row" role="toolbar" aria-label="Diagram controls">
-        <button
-          type="button"
-          className="secondary-button tb-toggle"
-          aria-expanded={controlsOpen}
-          onClick={onToggleControls}
-          title={controlsOpen ? 'Hide the task selectors and filters to enlarge the graph' : 'Show the task selectors and filters'}
-        >
-          {controlsOpen ? '▴' : '▾'} Task &amp; filters
-        </button>
+    <section
+      ref={panelRef}
+      className="panel graph-panel"
+      aria-label="Step-aligned navigation diagram"
+      style={panelHeight === null ? undefined : { height: panelHeight, display: 'flex', flexDirection: 'column' }}
+    >
+      <div className="graph-toolbar-row" role="toolbar" aria-label="Diagram controls" style={{ flexShrink: 0 }}>
         <label className="tb-field">
           <span>Color by</span>
           <select
@@ -874,11 +1086,11 @@ export function ExploreStepDiagram({
 
         <button
           type="button"
-          className={showGlobalRoute ? 'secondary-button is-active' : 'secondary-button'}
-          aria-pressed={showGlobalRoute}
+          className={showShortestRoutes ? 'secondary-button is-active' : 'secondary-button'}
+          aria-pressed={showShortestRoutes}
           disabled={startId === null || targetId === null}
           onClick={() => {
-            setShowGlobalRoute((current) => {
+            setShowShortestRoutes((current) => {
               const next = !current
               if (next) {
                 setShowShortestRouteFromHere(false)
@@ -886,9 +1098,9 @@ export function ExploreStepDiagram({
               return next
             })
           }}
-          title="Show one shortest directed route between the selected start and target articles, using the original Wikipedia hyperlink graph"
+          title="Highlight all theoretical shortest routes between the selected start and target articles, using the original Wikipedia hyperlink graph"
         >
-          {showGlobalRoute ? 'Hide shortest possible route' : 'Show shortest possible route'}
+          {showShortestRoutes ? 'Hide shortest routes' : 'Show shortest routes'}
         </button>
 
         <div className="tb-group">
@@ -900,33 +1112,46 @@ export function ExploreStepDiagram({
         </div>
       </div>
 
-      <div className="step-diagram-workspace">
-      <div className="step-diagram-canvas" ref={containerRef}>
-        {showGlobalRoute || (showShortestRouteFromHere && inspectedNode) ? (
-          <div className="shortest-route-overlay">
-            {showGlobalRoute && globalRoute ? (
-              <ShortestRouteStrip
-                variant="global"
-                status={globalRoute.status}
-                articleIds={globalRoute.articleIds}
-                distance={globalRoute.distance}
-                options={options}
-                onClose={() => setShowGlobalRoute(false)}
-              />
-            ) : null}
-            {showShortestRouteFromHere && inspectedNode && shortestRouteFromHere ? (
-              <ShortestRouteStrip
-                variant="occurrence"
-                status={shortestRouteFromHere.status}
-                articleIds={shortestRouteFromHere.articleIds}
-                distance={shortestRouteFromHere.distance}
-                options={options}
-                startStep={inspectedNode.step}
-                onClose={() => setShowShortestRouteFromHere(false)}
-              />
-            ) : null}
-          </div>
-        ) : null}
+      {showShortestRoutes ? (
+        <div className="shortest-route-info" role="status" aria-live="polite">
+          <strong>Shortest routes</strong>
+          {shortestSubgraph.status === 'ok' ? (
+            <span>
+              {shortestSubgraph.distance}{' '}
+              {shortestSubgraph.distance === 1 ? 'click' : 'clicks'}
+              {' · '}
+              {shortestSubgraph.pathCount?.toLocaleString() ?? '—'}{' '}
+              {shortestSubgraph.pathCount === 1n ? 'shortest route' : 'shortest routes'}
+            </span>
+          ) : shortestSubgraph.status === 'target' ? (
+            <span>Start and target are the same article.</span>
+          ) : shortestSubgraph.status === 'unreachable' ? (
+            <span>No directed route exists from the start to the target in the original hyperlink graph.</span>
+          ) : (
+            <span>Choose a start and a target to compute shortest routes.</span>
+          )}
+          <span className="shortest-route-info-note">
+            Teal marks theoretical shortest hyperlink routes from the original graph; solid teal is
+            observed in the current selection, dashed teal is not observed in the current selection.
+          </span>
+          {shortestSubgraph.status === 'ok' && globalRoute && globalRoute.status === 'ok' ? (
+            <details className="shortest-route-info-details">
+              <summary>Show one example route</summary>
+              <ol className="shortest-route-info-sequence">
+                {globalRoute.articleIds.map((articleId, index) => (
+                  <li key={`${index}-${articleId}`}>
+                    <span>{articleLabel(options, articleId)}</span>
+                    {index < globalRoute.articleIds.length - 1 ? <span aria-hidden="true"> → </span> : null}
+                  </li>
+                ))}
+              </ol>
+            </details>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="step-diagram-workspace" style={panelHeight === null ? undefined : { flex: '1 1 0', minHeight: 0 }}>
+      <div className="step-diagram-canvas" ref={containerRef} style={panelHeight === null ? undefined : { height: '100%', minHeight: 0 }}>
         <svg
           ref={svgRef}
           className="step-diagram-svg"
@@ -953,6 +1178,9 @@ export function ExploreStepDiagram({
             <marker id="step-arrow-back" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="strokeWidth" markerWidth="1.2" markerHeight="1.2" orient="auto">
               <path d="M 0 0 L 10 5 L 0 10 z" fill="#74406f" />
             </marker>
+            <marker id="step-arrow-shortest" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="strokeWidth" markerWidth="1.2" markerHeight="1.2" orient="auto">
+              <path d="M 0 0 L 10 5 L 0 10 z" fill={ROUTE_COLOR} />
+            </marker>
             <clipPath id="step-graph-clip">
               <rect x={0} y={HEADER_HEIGHT} width={size.width} height={Math.max(0, size.height - HEADER_HEIGHT)} />
             </clipPath>
@@ -977,7 +1205,12 @@ export function ExploreStepDiagram({
 
             {data.links.map((link) => {
               const active = linkIsActive(link)
-              const path = linkPath(link, layout.positions)
+              const isShortestObserved = linkOnShortestRoute(link)
+              const offset = link.kind === 'back'
+                && hyperlinkPairKeys.has(`${link.fromKey}>${link.toKey}`)
+                ? 5
+                : 0
+              const path = linkPath(link, layout.positions, offset)
               if (!path) {
                 return null
               }
@@ -987,10 +1220,26 @@ export function ExploreStepDiagram({
                 && inspectedNode !== null
                 && link.fromKey === inspectedNode.key
                 && link.toArticleId === panelHighlightedDestinationId
+              const shortestMuted = showShortestRoutes
+                && shortestSubgraph.status === 'ok'
+                && !isShortestObserved
+                && !isHighlighted
+                && !isPanelHighlighted
+              const marker = isShortestObserved
+                ? 'shortest'
+                : link.kind === 'back'
+                  ? 'back'
+                  : 'forward'
+              const mix = transitionActionMix.get(
+                `${link.fromStep}:${link.fromArticleId}>${link.toStep}:${link.toArticleId}`,
+              )
+              const mixLine = mix && (mix.forward + mix.revisit + mix.back) > 0
+                ? `Action mix: ${mix.forward} forward, ${mix.revisit} revisit, ${mix.back} back sessions`
+                : null
               return (
                 <g
                   key={link.key}
-                  className={`step-link is-${link.kind}${isHighlighted ? ' is-highlighted' : ''}${isPanelHighlighted ? ' is-panel-highlighted' : ''}${active ? '' : ' is-dim'}`}
+                  className={`step-link is-${link.kind}${isShortestObserved ? ' is-shortest-observed' : ''}${shortestMuted ? ' is-shortest-muted' : ''}${isHighlighted ? ' is-highlighted' : ''}${isPanelHighlighted ? ' is-panel-highlighted' : ''}${active ? '' : ' is-dim'}`}
                 >
                   <path
                     className="step-link-hit"
@@ -1004,14 +1253,16 @@ export function ExploreStepDiagram({
                         `${articleLabel(options, link.fromArticleId)} → ${articleLabel(options, link.toArticleId)}`,
                         link.kind === 'back'
                           ? 'Browser back click'
-                          : link.kind === 'revisit'
-                            ? 'Revisit hyperlink click'
-                            : 'Forward hyperlink click',
+                          : 'Forward hyperlink click',
                         [
                           `${link.sessionCount.toLocaleString()} distinct sessions`
                             + ` (${formatFilteredSessionShare(link.sessionCount, data.totalSessions)})`,
                           `${link.traversalCount.toLocaleString()} recorded traversals`,
                           `Steps ${link.fromStep} → ${link.toStep}`,
+                          ...(mixLine ? [mixLine] : []),
+                          ...(isShortestObserved
+                            ? ['On a theoretical shortest route (step-aligned)']
+                            : []),
                         ],
                       )
                     }}
@@ -1038,11 +1289,53 @@ export function ExploreStepDiagram({
                     className="step-link-line"
                     d={path}
                     strokeWidth={width}
-                    markerEnd={`url(#step-arrow-${link.kind})`}
+                    markerEnd={`url(#step-arrow-${marker})`}
                   />
                 </g>
               )
             })}
+
+            {shortestOverlay ? (
+              <g className="step-shortest-lines" pointerEvents="none">
+                {shortestOverlay.edges.filter((edge) => !edge.observed).map((edge) => {
+                  const from = edge.from.position
+                  const to = edge.to.position
+                  const d = `M ${(from.x + from.width).toFixed(1)} ${(from.y + from.height / 2).toFixed(1)} L ${to.x.toFixed(1)} ${(to.y + to.height / 2).toFixed(1)}`
+                  return (
+                    <g key={`shortest-edge-${edge.from.key}-${edge.to.key}`}>
+                      <title>
+                        {`Theoretical shortest-route hyperlink: ${articleLabel(options, edge.from.articleId)} → ${articleLabel(options, edge.to.articleId)}. Not observed in the current selection.`}
+                      </title>
+                      <path d={d} fill="none" stroke="#ffffff" strokeWidth={5} strokeLinecap="round" />
+                      <path
+                        className="step-shortest-theoretical-edge"
+                        d={d}
+                        fill="none"
+                        stroke={ROUTE_COLOR}
+                        strokeWidth={2.2}
+                        strokeDasharray="7 4"
+                        strokeLinecap="round"
+                      />
+                    </g>
+                  )
+                })}
+              </g>
+            ) : null}
+
+            {routeOverlay ? (
+              <g className="step-route-lines" pointerEvents="none">
+                {routeOverlay.hops.slice(1).map((hop, index) => {
+                  const from = routeOverlay.hops[index].position
+                  const d = `M ${(from.x + from.width).toFixed(1)} ${(from.y + from.height / 2).toFixed(1)} L ${hop.position.x.toFixed(1)} ${(hop.position.y + hop.position.height / 2).toFixed(1)}`
+                  return (
+                    <g key={`route-line-${hop.step}`}>
+                      <path d={d} fill="none" stroke="#ffffff" strokeWidth={8} strokeLinecap="round" />
+                      <path d={d} fill="none" stroke={ROUTE_COLOR} strokeWidth={4} strokeLinecap="round" />
+                    </g>
+                  )
+                })}
+              </g>
+            ) : null}
 
             {data.nodes.map((node) => {
               const position = layout.positions.get(node.key)
@@ -1065,6 +1358,18 @@ export function ExploreStepDiagram({
               const fill = nodeFill(node)
               const labelColors = readableNodeLabelColors(fill)
               const colorLines = nodeColorTooltipLines(node)
+              const isSessionHighlighted = sessionPathVisible && highlightedNodes.has(node.key)
+              const shortestMuted = showShortestRoutes
+                && shortestSubgraph.status === 'ok'
+                && !shortestMemberNodeKeys.has(node.key)
+                && !isSessionHighlighted
+                && selectedNodeKey !== node.key
+                && !isStartOccurrence
+                && node.articleId !== targetId
+                && !(focusedArticleId === node.articleId && selectedNodeKey === null)
+              const revisitShare = node.sessionCount > 0
+                ? (node.revisitCount / node.sessionCount) * 100
+                : 0
               const classes = [
                 'step-node',
                 node.sessionCount > 1 ? 'is-shared' : '',
@@ -1080,7 +1385,8 @@ export function ExploreStepDiagram({
                   ? 'is-panel-highlighted'
                   : '',
                 focusedArticleId === node.articleId && selectedNodeKey === null ? 'is-focused' : '',
-                sessionPathVisible && highlightedNodes.has(node.key) ? 'is-highlighted' : '',
+                isSessionHighlighted ? 'is-highlighted' : '',
+                shortestMuted ? 'is-shortest-muted' : '',
                 active ? '' : 'is-dim',
               ].filter(Boolean).join(' ')
               return (
@@ -1103,6 +1409,12 @@ export function ExploreStepDiagram({
                           + ` (${formatFilteredSessionShare(node.sessionCount, data.totalSessions)})`,
                         `${node.visitCount.toLocaleString()} visits`,
                         `${node.arrivalKinds.forward} forward, ${node.revisitCount} revisit, ${node.backArrivalCount} back arrivals`,
+                        node.revisitCount > 0
+                          ? `${node.revisitCount.toLocaleString()} of ${node.sessionCount.toLocaleString()} sessions (${revisitShare.toFixed(1)}%) revisited this occurrence`
+                          : 'No contributing session revisited this occurrence',
+                        ...(showShortestRoutes && shortestMemberNodeKeys.has(node.key)
+                          ? ['On a theoretical shortest route (step-aligned)']
+                          : []),
                         ...colorLines,
                       ],
                     )
@@ -1162,12 +1474,13 @@ export function ExploreStepDiagram({
                         />
                       ) : null}
                       {node.backArrivalCount > 0 ? (
-                        <circle
+                        <polygon
                           className="step-node-badge is-back"
-                          cx={position.x + position.width - rightReserve + NODE_PAD / 2 + 1
-                            + (node.revisitCount > 0 ? BADGE_STEP : 0)}
-                          cy={centerY}
-                          r={3.2}
+                          points={(() => {
+                            const bx = position.x + position.width - rightReserve + NODE_PAD / 2 + 1
+                              + (node.revisitCount > 0 ? BADGE_STEP : 0)
+                            return `${bx - 3.6},${centerY} ${bx + 3},${centerY - 3.8} ${bx + 3},${centerY + 3.8}`
+                          })()}
                         />
                       ) : null}
                     </g>
@@ -1175,6 +1488,120 @@ export function ExploreStepDiagram({
                 </g>
               )
             })}
+
+            {shortestOverlay ? (
+              <g className="step-shortest-nodes" pointerEvents="none">
+                {shortestOverlay.nodes.map((node) => {
+                  const { position } = node
+                  if (!node.theoretical) {
+                    return (
+                      <rect
+                        key={`shortest-halo-${node.key}`}
+                        className="step-shortest-halo"
+                        x={position.x - 3}
+                        y={position.y - 3}
+                        width={position.width + 6}
+                        height={position.height + 6}
+                        rx={9}
+                        fill="none"
+                        stroke={ROUTE_COLOR}
+                        strokeWidth={2.4}
+                      />
+                    )
+                  }
+                  return (
+                    <g key={`shortest-theoretical-${node.key}`}>
+                      <title>
+                        {`Theoretical shortest-route article occurrence: ${articleLabel(options, node.articleId)} at step ${node.step}. No observed occurrence in the current selection.`}
+                      </title>
+                      <rect
+                        x={position.x}
+                        y={position.y}
+                        width={position.width}
+                        height={position.height}
+                        rx={6}
+                        fill="#f4f7f9"
+                        stroke={ROUTE_COLOR}
+                        strokeWidth={2}
+                        strokeDasharray="4 3"
+                      />
+                      <text
+                        className="step-node-label"
+                        x={position.x + NODE_PAD}
+                        y={position.y + position.height / 2}
+                        dominantBaseline="central"
+                        style={{ fill: '#28414f', stroke: 'rgba(255, 255, 255, 0.85)' }}
+                      >
+                        {fitLabel(articleLabel(options, node.articleId), position.width - NODE_PAD * 2)}
+                      </text>
+                    </g>
+                  )
+                })}
+              </g>
+            ) : null}
+
+            {routeOverlay ? (
+              <g className="step-route-nodes" pointerEvents="none">
+                {routeOverlay.hops.map((hop, index) => {
+                  const { position } = hop
+                  return (
+                    <g key={`route-node-${hop.step}`}>
+                      {hop.isGhost ? (
+                        <g>
+                          <title>{`Shortest route, hop ${index}: no recorded session was at this article at step ${hop.step}`}</title>
+                          <rect
+                            x={position.x}
+                            y={position.y}
+                            width={position.width}
+                            height={position.height}
+                            rx={6}
+                            fill="#ffffff"
+                            stroke={ROUTE_COLOR}
+                            strokeWidth={2}
+                            strokeDasharray="4 3"
+                          />
+                          <text
+                            className="step-route-label"
+                            x={position.x + NODE_PAD}
+                            y={position.y + position.height / 2}
+                            dominantBaseline="central"
+                            fill={ROUTE_COLOR}
+                          >
+                            {fitLabel(articleLabel(options, hop.articleId), position.width - NODE_PAD * 2)}
+                          </text>
+                        </g>
+                      ) : (
+                        <rect
+                          x={position.x - 3}
+                          y={position.y - 3}
+                          width={position.width + 6}
+                          height={position.height + 6}
+                          rx={8}
+                          fill="none"
+                          stroke={ROUTE_COLOR}
+                          strokeWidth={3}
+                        />
+                      )}
+                      {index > 0 ? (
+                        <g>
+                          <circle cx={position.x} cy={position.y + position.height / 2} r={8} fill={ROUTE_COLOR} stroke="#ffffff" strokeWidth={1.5} />
+                          <text
+                            className="step-route-index"
+                            x={position.x}
+                            y={position.y + position.height / 2}
+                            textAnchor="middle"
+                            dominantBaseline="central"
+                            fill="#ffffff"
+                          >
+                            {index}
+                          </text>
+                        </g>
+                      ) : null}
+                    </g>
+                  )
+                })}
+              </g>
+            ) : null}
           </g>
           </g>
           <g className="step-header-layer" aria-hidden="true">
@@ -1308,7 +1735,7 @@ export function ExploreStepDiagram({
                         <div><dt>Back clicks</dt><dd>{rec.backClicks}</dd></div>
                         <div><dt>Revisits</dt><dd>{rec.effectiveRevisits}</dd></div>
                       </dl>
-                      <p className="node-context-help">Action types are preserved in the graph: forward (solid), revisit (amber dashed), back (purple dashed).</p>
+                      <p className="node-context-help">Action types are preserved in the graph: forward (solid neutral), back (purple dotted). Revisited articles are marked with an amber dot at the destination occurrence.</p>
                     </>
                   )
                 })()}
@@ -1334,7 +1761,7 @@ export function ExploreStepDiagram({
                       setShowShortestRouteFromHere((current) => {
                         const next = !current
                         if (next) {
-                          setShowGlobalRoute(false)
+                          setShowShortestRoutes(false)
                         }
                         return next
                       })
@@ -1373,20 +1800,41 @@ export function ExploreStepDiagram({
       </div>
 
       
-      <div className="graph-footer">
-        <div className="graph-legend" aria-label="Diagram legend">
-          <div className="legend-row">
-            <span><i className="legend-line legend-forward" /> Forward</span>
-            <span><i className="legend-line legend-revisit" /> Revisit</span>
-            <span><i className="legend-line legend-back" /> Back click</span>
-            <span><i className="legend-line legend-highlight" /> Selected route</span>
-            <span><i className="legend-line legend-theoretical" /> Theoretical shortest route (strip)</span>
-            <span><LegendRoleIcon role="start" /> Start (step 0)</span>
+      <div className="graph-footer" style={{ flexShrink: 0, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 16 }}>
+        <div
+          className="graph-legend"
+          aria-label="Diagram legend"
+          style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 16px', flex: '1 1 auto', whiteSpace: 'nowrap' }}
+        >
+          <div className="legend-row" style={{ display: 'contents' }}>
+            <span><i className="legend-line legend-forward" /> Forward hyperlink</span>
+            <span>
+              <i className="legend-dot legend-revisit-node" /> Revisited article
+            </span>
+            <span>
+              <i className="legend-line legend-back" />
+              <svg width={9} height={10} viewBox="-4 -5 8 10" aria-hidden="true" style={{ verticalAlign: 'middle' }}>
+                <polygon className="step-node-badge is-back" points="-3.6,0 3,-3.8 3,3.8" />
+              </svg>
+              {' '}Back click
+            </span>
+            <span><i className="legend-line legend-highlight" /> Selected session</span>
+            {showShortestRoutes ? (
+              <>
+                <span><i className="legend-line legend-shortest-observed" /> Observed shortest-route transition</span>
+                <span><i className="legend-line legend-shortest-theoretical" /> Theoretical-only transition</span>
+                <span>
+                  <svg width={22} height={14} viewBox="0 0 22 14" aria-hidden="true" style={{ verticalAlign: 'middle' }}>
+                    <rect x={1.5} y={1.5} width={19} height={11} rx={3} fill="#f4f7f9" stroke={ROUTE_COLOR} strokeWidth={1.6} strokeDasharray="3 2" />
+                  </svg>
+                  {' '}Theoretical-only occurrence
+                </span>
+              </>
+            ) : null}
+            <span><LegendRoleIcon role="start" /> Start</span>
             <span><LegendRoleIcon role="target" /> Target</span>
-            <span><i className="legend-dot legend-revisit-node" /> Revisited</span>
-            <span><i className="legend-dot legend-back-node" /> Back arrival</span>
           </div>
-          <div className="legend-row">
+          <div className="legend-row" style={{ display: 'contents' }}>
             <span className="legend-edge-scale" aria-label="Continuous edge thickness by distinct sessions">
               <span className="legend-scale-title">Edge sessions (√)</span>
               {edgeSamples.map((sample) => (
@@ -1434,7 +1882,7 @@ export function ExploreStepDiagram({
           </div>
         </div>
 
-        <div className="graph-status-line" aria-live="polite">
+        <div className="graph-status-line" aria-live="polite" style={{ marginLeft: 'auto', whiteSpace: 'nowrap' }}>
           <span>
             {data.nodes.length.toLocaleString()} positions
             {' · '}

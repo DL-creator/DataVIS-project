@@ -1,7 +1,5 @@
 export type Rating = '1' | '2' | '3' | '4' | '5' | 'NULL'
 
-export type ExcessBinLabel = '0' | '1' | '2' | '3' | '4-5' | '6-10' | '11+'
-
 export type ActionKind = 'forward' | 'revisit' | 'back'
 
 export interface QualityCounts {
@@ -21,14 +19,6 @@ export interface AxisMetadata {
   initialDistances: number[]
   excessMin: number
   excessMax: number
-}
-
-export interface DetourCell {
-  initialDistance: number
-  excessSteps: number
-  rating: Rating
-  count: number
-  sessionIds: number[]
 }
 
 export interface DetourSession {
@@ -190,62 +180,6 @@ export interface AppData {
   records: SessionRecord[]
   pairSummaries: PairSummary[]
   shortestRoutes: ShortestRouteReference[]
-}
-
-export interface FilterState {
-  distances: number[]
-  excessBins: ExcessBinLabel[]
-  ratings: Rating[]
-}
-
-export interface ExcessBin {
-  label: ExcessBinLabel
-  min: number
-  max: number
-  display: string
-}
-
-export interface HeatmapCell {
-  key: string
-  initialDistance: number
-  excessBin: ExcessBinLabel
-  count: number
-  sessionIds: number[]
-  ratingCounts: Partial<Record<Rating, number>>
-}
-
-export interface RouteAction {
-  index: number
-  kind: ActionKind
-  articleId: number | null
-  currentArticleId: number | null
-  distance: number | null
-  revisit: boolean
-}
-
-export interface RouteStep {
-  index: number
-  articleId: number
-  distance: number | null
-  revisit: boolean
-}
-
-export interface RouteViewModel {
-  actions: RouteAction[]
-  steps: RouteStep[]
-}
-
-export type StepSource = 'raw' | 'path'
-
-export interface StepSelection {
-  sessionId: number
-  source: StepSource
-  index: number
-}
-
-export interface PairSuggestion {
-  session: DetourSession | null
-  sameStartTarget: boolean
 }
 
 export type AppPage = 'patterns' | 'compare' | 'explore'

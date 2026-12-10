@@ -34,13 +34,6 @@ export interface CompareSharedFilters {
   targetId: number | null
 }
 
-export interface CompareFilterImpact {
-  originalTransferredA: number | null
-  originalTransferredB: number | null
-  matchingSharedA: number | null
-  matchingSharedB: number | null
-}
-
 export interface CompareGroupDiagnostics {
   records: SessionRecord[]
   matchedBeforeOverlap: number
@@ -184,15 +177,6 @@ export const COMPARE_METRIC_BY_KEY: Record<CompareMetricKey, CompareMetricDefini
     result[definition.key] = definition
     return result
   }, {} as Record<CompareMetricKey, CompareMetricDefinition>)
-
-export const DEFAULT_COMPARE_METRICS: CompareMetricKey[] = [
-  'remainingDistance',
-  'observedProgressShare',
-  'outDegree',
-  'backtrackRate',
-]
-
-export const MAX_COMPARE_METRICS = 6
 
 export const GROUP_PRESETS: Array<{ value: CompareGroupPreset; label: string; description: string }> = [
   { value: 'all', label: 'All sessions', description: 'Every session after the shared filters.' },

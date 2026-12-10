@@ -581,11 +581,16 @@ def build_app_data(
         )
         start_id = article_ids[session.start]
         start_out_degree = article_out_degrees[start_id]
-        # First forward/revisit click (not back)
+        # First forward/revisit click (not back).
+        # Skip index 0: the initial article occurrence, not a navigation action.
         first_click_id = None
         raw_ids = _parse_ids(route_details['rawStepArticles'])
         kinds = route_details['rawActionKinds']
         for i, code in enumerate(kinds):
+            if i == 0:
+                # The initial article (index 0) is not a navigation transition;
+                # the first actual forward hyperlink starts at index 1.
+                continue
             aid = raw_ids[i] if i < len(raw_ids) else -1
             if code in ('f', 'r') and aid >= 0:
                 first_click_id = aid
@@ -595,12 +600,42 @@ def build_app_data(
             first_click_out_degree_change = first_click_out_degree - start_out_degree
         else:
             first_click_out_degree_change = None
-        # Hub quality: outdeg(first) / max outdeg among start outgoing neighbours
+        # Hub quality: outdeg(first) / max outdeg among start outgoing neighbours.
+        # The operational definition requires the first click to be a neighbour of the start article.
+        # If the first click is not a neighbour, the ratio can exceed 1, which violates
+        # the expected range [0, 1]. In that case, hub quality is set to None.
         first_click_hub_quality = None
         if first_click_id is not None and isinstance(first_click_out_degree, int):
             denom = max_neighbor_out_degree[start_id]
             if isinstance(denom, int) and denom > 0:
-                first_click_hub_quality = round(first_click_out_degree / denom, 6)
+                # Check if the first click article is among the start's outgoing neighbours.
+                # The first click article is the one reached after the first 'f' or 'r' action.
+                # rawStepArticles[i] is the article after action i.
+                start_article_name = articles[start_id]
+                start_links = set(article_out_links[start_id]) if start_id < len(article_out_links) else set()
+                first_click_article_name = None
+                if route_details['rawStepArticles']:
+                    raw_step_articles = route_details['rawStepArticles'].split(';')
+                    # first_click_id is the article ID index; find the step where the first
+                    # forward/revisit click occurred and get the article at that step.
+                    # rawStepArticles has an entry for each step including the landing page.
+                    # The first click is the first 'f' or 'r' action, and rawStepArticles at that
+                    # index gives the destination article.
+                    try:
+                        # first_click_id is already the article ID; find its position in rawStepArticles
+                        # by looking for this ID in the rawStepArticles list
+                        for step, art_str in enumerate(raw_step_articles):
+                            try:
+                                art_id = int(art_str)
+                                if art_id == first_click_id:
+                                    first_click_article_name = articles[art_id]
+                                    break
+                            except (ValueError, TypeError):
+                                continue
+                    except TypeError:
+                        pass
+                if first_click_article_name and first_click_article_name in start_links:
+                    first_click_hub_quality = round(first_click_out_degree / denom, 6)
 
         effective_ids = _parse_ids(route_details['effectivePath'])
         visited_degrees = [article_out_degrees[i] for i in effective_ids if 0 <= i < len(article_out_degrees) and isinstance(article_out_degrees[i], int)]
@@ -611,11 +646,19 @@ def build_app_data(
 
         # Progress-making click shares based on shortest-path distance to target after each recorded action.
         # We only consider forward/revisit clicks where both before/after distances are known.
+        # The initial article occurrence (index 0) is not a navigation action; transitions start at index 1.
         progress_making = distance_preserving = distance_increasing = 0
         denom_clicks = 0
         first_click_progress = None
         prev_dist = distance.initial_distance
         for i, code in enumerate(kinds):
+            if i == 0:
+                # Skip the initial state; prev_dist is already set to initial_distance.
+                # rawStepDistances[0] is the distance after the first action, but the first
+                # action itself is the transition from the starting article, not a forward click
+                # between two recorded article occurrences.
+                prev_dist = route_details['rawStepDistances'][0] if 0 < len(route_details['rawStepDistances']) else prev_dist
+                continue
             if code == 'b':
                 # back click moves along effective stack; distance after action is known from rawStepDistances
                 prev_dist = route_details['rawStepDistances'][i] if i < len(route_details['rawStepDistances']) else prev_dist
@@ -636,9 +679,43 @@ def build_app_data(
                 first_click_progress = None
             prev_dist = after
 
-        progress_share = round(progress_making / denom_clicks, 6) if denom_clicks else None
-        preserve_share = round(distance_preserving / denom_clicks, 6) if denom_clicks else None
-        increase_share = round(distance_increasing / denom_clicks, 6) if denom_clicks else None
+        # Compute shares ensuring they sum to 1 (independent rounding can cause
+        # pms + ps + is != 1 due to 6-decimal-place rounding of three values
+        # that should sum to denom_clicks exactly).
+        if denom_clicks > 0:
+            pms_raw = progress_making / denom_clicks
+            ps_raw = distance_preserving / denom_clicks
+            # is_raw = 1 - pms_raw - ps_raw exactly (since counts sum to denom_clicks)
+            inc_raw = 1 - pms_raw - ps_raw
+
+            # Round two shares, derive the third to guarantee sum = 1
+            pms = round(pms_raw, 6)
+            ps = round(ps_raw, 6)
+            inc = round(inc_raw, 6)
+            # Adjust last share so pms + ps + inc rounds to 1.0
+            if round(pms + ps + inc, 6) != 1.0:
+                # Find which share has the largest deviation from its raw value
+                # and adjust it to make the sum exact
+                pms_floor = round(pms_raw, 6)
+                ps_floor = round(ps_raw, 6)
+                inc_floor = round(inc_raw, 6)
+                deviations = [
+                    (abs(pms - pms_raw), 'pms'),
+                    (abs(ps - ps_raw), 'ps'),
+                    (abs(inc - inc_raw), 'inc'),
+                ]
+                deviations.sort(key=lambda x: x[0], reverse=True)
+                adjust_key = deviations[0][1]
+                if adjust_key == 'pms':
+                    pms = round(1 - ps - inc, 6)
+                elif adjust_key == 'ps':
+                    ps = round(1 - pms - inc, 6)
+                else:
+                    inc = round(1 - pms - ps, 6)
+            increase_share = inc
+        else:
+            pms = ps = inc = None
+            increase_share = None
 
         records.append({
             'id': source_id,
@@ -673,9 +750,9 @@ def build_app_data(
             'maxVisitedOutDegree': max_visited_out_degree,
             'meanVisitedWordCount': mean_visited_word_count,
             'firstClickProgress': first_click_progress,
-            'progressMakingClickShare': progress_share,
-            'distancePreservingClickShare': preserve_share,
-            'distanceIncreasingClickShare': increase_share,
+            'progressMakingClickShare': pms,
+            'distancePreservingClickShare': ps,
+            'distanceIncreasingClickShare': inc,
             'meanProgressMakingLinkShare': None,
         })
 

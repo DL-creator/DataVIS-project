@@ -2,7 +2,6 @@ import { useId, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import type {
   CompareMetricDefinition,
-  CompareMetricKey,
   CompareStepAggregation,
   CompareStepSupport,
   OpportunityChoicePoint,
@@ -18,6 +17,8 @@ import {
   stepToFraction,
 } from '../lib/compareInteraction'
 import type { ActionRange } from '../lib/compareInteraction'
+import { AXIS_TICK_FONT_SIZE, AXIS_TITLE_FONT_SIZE } from '../lib/chartTheme'
+import { formatFixed } from '../lib/sessionAttributes'
 
 export const GROUP_COLORS = {
   a: '#1f5d87',
@@ -26,7 +27,7 @@ export const GROUP_COLORS = {
 
 const CHART_WIDTH = 820
 const CHART_HEIGHT = 188
-const MARGIN = { top: 16, right: 16, bottom: 28, left: 54 }
+const MARGIN = { top: 16, right: 16, bottom: 40, left: 54 }
 const PLOT_WIDTH = CHART_WIDTH - MARGIN.left - MARGIN.right
 const SUPPORT_HEIGHT = 116
 const OPPORTUNITY_HEIGHT = 178
@@ -208,12 +209,12 @@ function formatValue(definition: CompareMetricDefinition, value: number | null):
     return '—'
   }
   if (definition.unit === 'share') {
-    return `${(value * 100).toFixed(value === 0 || value === 1 ? 0 : 1)}%`
+    return `${formatFixed(value * 100, value === 0 || value === 1 ? 0 : 1)}%`
   }
   if (definition.unit === 'words') {
-    return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : Math.round(value).toLocaleString()
+    return value >= 1000 ? `${formatFixed(value / 1000, 1)}k` : Math.round(value).toLocaleString()
   }
-  return Math.abs(value) >= 10 ? Math.round(value).toLocaleString() : value.toFixed(1)
+  return Math.abs(value) >= 10 ? Math.round(value).toLocaleString() : formatFixed(value, 1)
 }
 
 interface ChartDomain {
@@ -258,14 +259,15 @@ function lineSegments(
   let current: string[] = []
   const y = (value: number) => MARGIN.top + height - (value / maximum) * height
   for (const point of points) {
-    const value = point.count >= minSupport ? valueOf(point, definition, aggregation) : null
-    if (value === null || !Number.isFinite(value)) {
+    const raw = point.count >= minSupport ? valueOf(point, definition, aggregation) : null
+    if (raw === null || !Number.isFinite(raw)) {
       if (current.length > 0) {
         segments.push(`M${current.join('L')}`)
         current = []
       }
       continue
     }
+    const value = definition.unit === 'share' ? Math.max(0, Math.min(1, raw)) : raw
     current.push(`${stepX(point.step, range)},${y(value)}`)
   }
   if (current.length > 0) {
@@ -286,16 +288,19 @@ function ChartAxes({
   yLabel?: string
 }) {
   const height = CHART_HEIGHT - MARGIN.top - MARGIN.bottom
+  const titleX = MARGIN.left / 2
+  const titleY = MARGIN.top + height / 2
   return (
     <>
       {yLabel && (
         <text
-          x={MARGIN.left / 2}
-          y={height / 2}
+          className="axis-title"
+          x={titleX}
+          y={titleY}
           textAnchor="middle"
-          fontSize={10}
+          fontSize={AXIS_TITLE_FONT_SIZE}
           fill="#7b8a96"
-          transform={`rotate(-90, 0, ${height / 2})`}
+          transform={`rotate(-90 ${titleX} ${titleY})`}
         >
           {yLabel}
         </text>
@@ -313,7 +318,7 @@ function ChartAxes({
               stroke="#e3e9ee"
               strokeWidth={1}
             />
-            <text x={MARGIN.left - 8} y={y + 3} textAnchor="end" fontSize={10} fill="#5d6d7b">
+            <text x={MARGIN.left - 8} y={y + 3} textAnchor="end" fontSize={AXIS_TICK_FONT_SIZE} fill="#5d6d7b">
               {label}
             </text>
           </g>
@@ -326,6 +331,8 @@ function ChartAxes({
 function StepAxis({ range, height, label }: { range: ActionRange; height: number; label?: string }) {
   const ticks = actionTicks(range)
   const baseline = height - MARGIN.bottom
+  const tickY = baseline + 14
+  const titleY = baseline + 30
   return (
     <>
       <line
@@ -340,19 +347,20 @@ function StepAxis({ range, height, label }: { range: ActionRange; height: number
         <text
           key={step}
           x={stepX(step, range)}
-          y={height - 8}
+          y={tickY}
           textAnchor="middle"
-          fontSize={10}
+          fontSize={AXIS_TICK_FONT_SIZE}
           fill="#5d6d7b"
         >
           {step}
         </text>
       ))}
       <text
+        className="axis-title"
         x={(MARGIN.left + CHART_WIDTH - MARGIN.right) / 2}
-        y={height}
+        y={titleY}
         textAnchor="middle"
-        fontSize={10}
+        fontSize={AXIS_TITLE_FONT_SIZE}
         fill="#7b8a96"
       >
         {label ?? 'navigation step'}
@@ -415,12 +423,19 @@ export function CompareLineChart({
   const hoveredPointA = pointsA.find((p) => p.step === hoveredStep)
   const hoveredPointB = pointsB.find((p) => p.step === hoveredStep)
 
-  const formatPointValue = (point: StepPoint | undefined, key: CompareMetricKey): string => {
+  function formatTooltipValue(
+    point: StepPoint | undefined,
+    definition: CompareMetricDefinition,
+    aggregation: CompareStepAggregation,
+  ): string {
     if (!point) return '—'
-    const value = valueOf(point, COMPARE_METRIC_BY_KEY[key], aggregation)
+    const value = valueOf(point, definition, aggregation)
     const count = point.count.toLocaleString()
     const formatted = formatValue(definition, value)
-    return `${formatted} (n=${count})`
+    if (definition.unit === 'share') {
+      return `${formatted} (n=${count})`
+    }
+    return `${formatted} ${definition.unit} (n=${count})`
   }
 
   function dots(points: StepPoint[], color: string, opacity: number) {
@@ -432,11 +447,12 @@ export function CompareLineChart({
       if (value === null || !Number.isFinite(value)) {
         return []
       }
+      const plotted = definition.unit === 'share' ? Math.max(0, Math.min(1, value)) : value
       return [
         <circle
           key={`${color}-${point.step}`}
           cx={stepX(point.step, domain)}
-          cy={y(value)}
+          cy={y(plotted)}
           r={point.step === selectedStep ? 3.4 : 2.4}
           fill={color}
           opacity={opacity}
@@ -533,15 +549,11 @@ export function CompareLineChart({
             }}
           >
             <div>
-              {hoveredStep}
-              <br />
-              {definition.label}
-              <br />
-              {aggregationLabel} · {definition.unit}
+              Navigation step {hoveredStep}
             </div>
             <div>
-              Group A: {formatPointValue(hoveredPointA, definition.key)}<br />
-              Group B: {formatPointValue(hoveredPointB, definition.key)}
+              - Group A: {formatTooltipValue(hoveredPointA, definition, aggregation)}<br />
+              - Group B: {formatTooltipValue(hoveredPointB, definition, aggregation)}
             </div>
           </div>
         )}
@@ -661,7 +673,7 @@ export function CompareSupportChart({
               y2={y(tick)}
               stroke="#e3e9ee"
             />
-            <text x={MARGIN.left - 8} y={y(tick) + 3} textAnchor="end" fontSize={10} fill="#5d6d7b">
+            <text x={MARGIN.left - 8} y={y(tick) + 3} textAnchor="end" fontSize={AXIS_TICK_FONT_SIZE} fill="#5d6d7b">
               {shareMode ? `${Math.round(tick * 100)}%` : Math.round(tick).toLocaleString()}
             </text>
           </g>
@@ -700,8 +712,17 @@ export function CompareSupportChart({
               Contributing sessions
             </div>
             <div>
-              Group A: {hoveredSupportEntry?.presentA.toLocaleString()} ({Math.round(shareValue(hoveredSupportEntry.presentA, groupTotalA) * 100)}%)<br />
-              Group B: {hoveredSupportEntry?.presentB.toLocaleString()} ({Math.round(shareValue(hoveredSupportEntry.presentB, groupTotalB) * 100)}%)
+              {mode === 'counts' ? (
+                <>
+                  Group A: {hoveredSupportEntry?.presentA.toLocaleString()} sessions<br />
+                  Group B: {hoveredSupportEntry?.presentB.toLocaleString()} sessions
+                </>
+              ) : (
+                <>
+                  Group A: {Math.round(shareValue(hoveredSupportEntry.presentA, groupTotalA) * 100)}% ({hoveredSupportEntry?.presentA.toLocaleString()} sessions)<br />
+                  Group B: {Math.round(shareValue(hoveredSupportEntry.presentB, groupTotalB) * 100)}% ({hoveredSupportEntry?.presentB.toLocaleString()} sessions)
+                </>
+              )}
             </div>
           </div>
         )}
@@ -745,7 +766,7 @@ export function CompareSupportChart({
               x={CHART_WIDTH - MARGIN.right}
               y={y(minSupport) - 4}
               textAnchor="end"
-              fontSize={9}
+              fontSize={AXIS_TICK_FONT_SIZE}
               fill="#6b7b89"
             >
               min support {minSupport}
@@ -784,14 +805,15 @@ function opportunitySegments(
   const segments: string[] = []
   let current: string[] = []
   for (const point of points) {
-    const value = point[countKey] >= minSupport ? point[key] : null
-    if (value === null) {
+    const raw = point[countKey] >= minSupport ? point[key] : null
+    if (raw === null) {
       if (current.length > 0) {
         segments.push(`M${current.join('L')}`)
         current = []
       }
       continue
     }
+    const value = Math.max(0, Math.min(1, raw))
     current.push(`${stepX(point.step, range)},${y(value)}`)
   }
   if (current.length > 0) {
@@ -865,7 +887,7 @@ export function CompareOpportunityChart({
               y2={y(tick)}
               stroke="#e3e9ee"
             />
-            <text x={MARGIN.left - 8} y={y(tick) + 3} textAnchor="end" fontSize={10} fill="#5d6d7b">
+            <text x={MARGIN.left - 8} y={y(tick) + 3} textAnchor="end" fontSize={AXIS_TICK_FONT_SIZE} fill="#5d6d7b">
               {Math.round(tick * 100)}%
             </text>
           </g>
@@ -893,13 +915,21 @@ export function CompareOpportunityChart({
             }}
           >
             <div>
-              Step {hoveredStep}
-              <br />
-              Available opportunities versus observed forward choices
+              Navigation step {hoveredStep}
             </div>
             <div>
-              Group A: observed {formatValue(COMPARE_METRIC_BY_KEY.observedProgressShare, hoveredPointA?.observedA ?? null)} / available {formatValue(COMPARE_METRIC_BY_KEY.availableProgressShare, hoveredPointA?.availableA ?? null)}<br />
-              Group B: observed {formatValue(COMPARE_METRIC_BY_KEY.observedProgressShare, hoveredPointB?.observedB ?? null)} / available {formatValue(COMPARE_METRIC_BY_KEY.availableProgressShare, hoveredPointB?.availableB ?? null)}
+              Group A:
+              <br />
+              - Observed: {formatValue(COMPARE_METRIC_BY_KEY.observedProgressShare, hoveredPointA?.observedA ?? null)}<br />
+              - Available: {formatValue(COMPARE_METRIC_BY_KEY.availableProgressShare, hoveredPointA?.availableA ?? null)}<br />
+              Group B:
+              <br />
+              - Observed: {formatValue(COMPARE_METRIC_BY_KEY.observedProgressShare, hoveredPointB?.observedB ?? null)}<br />
+              - Available: {formatValue(COMPARE_METRIC_BY_KEY.availableProgressShare, hoveredPointB?.availableB ?? null)}
+            </div>
+            <div>
+              Group A contributing sessions: {hoveredPointA?.countA.toLocaleString() ?? '—'}<br />
+              Group B contributing sessions: {hoveredPointB?.countB.toLocaleString() ?? '—'}
             </div>
           </div>
         )}

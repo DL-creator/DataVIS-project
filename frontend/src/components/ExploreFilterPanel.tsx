@@ -1,4 +1,5 @@
 import type { ExploreFilters as FilterValues } from '../types'
+import { FilterChip, FilterToolbar } from './FilterToolbar'
 
 export interface FilterPanelNote {
   label: string
@@ -14,8 +15,32 @@ interface ExploreFilterPanelProps {
   pairTotal: number | null
   defaultStepCount: number
   notes: FilterPanelNote[]
+  open: boolean
+  onToggleOpen: () => void
   onChange: (filters: FilterValues) => void
   onReset: () => void
+}
+
+function describeRange(label: string, min: number | null, max: number | null): string | null {
+  const low = min !== null && min > 0 ? min : null
+  if (low === null && max === null) return null
+  if (low !== null && max !== null) return `${label} ${low}–${max}`
+  return low !== null ? `${label} ≥ ${low}` : `${label} ≤ ${max}`
+}
+
+/** Compact, human-readable list of the filters that differ from "show everything". */
+export function describeActiveFilters(filters: FilterValues): string[] {
+  const parts: Array<string | null> = []
+  const finished = filters.statuses.includes('finished')
+  const unfinished = filters.statuses.includes('unfinished')
+  if (finished !== unfinished) parts.push(finished ? 'Finished only' : 'Unfinished only')
+  else if (!finished && !unfinished) parts.push('No outcome selected')
+  parts.push(describeRange('Steps', filters.minSteps, filters.maxSteps))
+  if (filters.backtracking !== 'all') parts.push(`${filters.backtracking === 'with' ? 'With' : 'Without'} back clicks`)
+  parts.push(describeRange('Back clicks', filters.minBackClicks, filters.maxBackClicks))
+  if (filters.revisits !== 'all') parts.push(`${filters.revisits === 'with' ? 'With' : 'Without'} revisits`)
+  parts.push(describeRange('Revisits', filters.minRevisits, filters.maxRevisits))
+  return parts.filter((part): part is string => part !== null)
 }
 
 interface AmountInputsProps {
@@ -70,6 +95,8 @@ export function ExploreFilterPanel({
   pairTotal,
   defaultStepCount,
   notes,
+  open,
+  onToggleOpen,
   onChange,
   onReset,
 }: ExploreFilterPanelProps) {
@@ -85,30 +112,34 @@ export function ExploreFilterPanel({
   }
 
   const showPairTotal = pairTotal !== null && pairTotal !== filteredTotal
+  const activeFilters = describeActiveFilters(filters)
 
   return (
-    <section className="panel filter-panel" aria-label="Session filters">
-      <div className="filter-summary-row">
-        <p className="filter-count" role="status">
-          <strong>{filteredTotal.toLocaleString()}</strong>
-          {showPairTotal ? <> of {pairTotal.toLocaleString()}</> : null}
-          {' '}{filteredTotal === 1 ? 'session' : 'sessions'}
-          <span>
-            {filteredFinished.toLocaleString()} finished · {filteredUnfinished.toLocaleString()} unfinished
-          </span>
-          {notes.map((note) => (
-            <span
-              key={note.label}
-              className={`filter-note is-${note.tone}`}
-              title={note.title}
-            >
-              {note.label}
+    <FilterToolbar
+      id="explore-filters"
+      open={open}
+      onToggle={onToggleOpen}
+      ariaLabel="Session filters"
+      status={(
+        <>
+          <p className="filter-count" role="status">
+            <strong>{filteredTotal.toLocaleString()}</strong>
+            {showPairTotal ? <> of {pairTotal.toLocaleString()}</> : null}
+            {' '}{filteredTotal === 1 ? 'session' : 'sessions'}
+            <span>
+              {filteredFinished.toLocaleString()} finished · {filteredUnfinished.toLocaleString()} unfinished
             </span>
+          </p>
+          {notes.map((note) => (
+            <FilterChip key={note.label} tone={note.tone} title={note.title}>{note.label}</FilterChip>
           ))}
-        </p>
-        <button type="button" className="text-button" onClick={onReset}>Reset</button>
-      </div>
-
+        </>
+      )}
+      collapsedSummary={activeFilters.map((label) => (
+        <FilterChip key={label} tone="warn">{label}</FilterChip>
+      ))}
+      actions={<button type="button" className="text-button" onClick={onReset}>Reset</button>}
+    >
       <div className="filter-row">
         <div className="filter-field" role="group" aria-label="Outcome">
           <span className="filter-field-title">Outcome</span>
@@ -156,7 +187,7 @@ export function ExploreFilterPanel({
         </div>
 
         <div className="filter-field" role="group" aria-label="Back clicks">
-          <span className="filter-field-title">Back clicks · count per session</span>
+          <span className="filter-field-title">Back clicks per session</span>
           <div className="filter-range">
             <select
               aria-label="Back click presence"
@@ -184,7 +215,7 @@ export function ExploreFilterPanel({
         </div>
 
         <div className="filter-field" role="group" aria-label="Revisits">
-          <span className="filter-field-title">Revisits · count per session</span>
+          <span className="filter-field-title">Revisits per session</span>
           <div className="filter-range">
             <select
               aria-label="Revisit presence"
@@ -211,6 +242,6 @@ export function ExploreFilterPanel({
           </div>
         </div>
       </div>
-    </section>
+    </FilterToolbar>
   )
 }

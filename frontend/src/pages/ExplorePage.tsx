@@ -3,10 +3,9 @@ import { ExploreFilterPanel } from '../components/ExploreFilterPanel'
 import type { FilterPanelNote } from '../components/ExploreFilterPanel'
 import { ExploreStepDiagram } from '../components/ExploreStepDiagram'
 import { ExploreSessionComparison } from '../components/ExploreSessionComparison'
-import { articleLabel } from '../lib/sessionRecords'
 import { PairSelector } from '../components/PairSelector'
 import { buildNavigationStepData, shortestRouteInfo } from '../lib/navigationGraph'
-import { buildLinkGraph } from '../lib/shortestPath'
+import { buildLinkGraph, buildShortestPathSubgraph } from '../lib/shortestPath'
 import { observedArticleOptions, formatPairKey } from '../lib/articlePairs'
 import {
   DEFAULT_EXPLORE_FILTERS,
@@ -107,6 +106,10 @@ export function ExplorePage({
     () => buildLinkGraph(articleIdentifiers, articleOutLinks),
     [articleIdentifiers, articleOutLinks],
   )
+  const shortestSubgraph = useMemo(
+    () => buildShortestPathSubgraph(linkGraph, selection.startId, selection.targetId),
+    [linkGraph, selection.startId, selection.targetId],
+  )
 
   const startOptions = useMemo(
     () => observedArticleOptions(options, pairCounts, 'start', selection.targetId),
@@ -143,8 +146,9 @@ export function ExplorePage({
     selection.startId ?? -1,
     selection.targetId ?? -1,
     ...(route?.articleIds ?? []),
+    ...shortestSubgraph.nodeIds,
     ...selectedOccurrences.map((o) => o.articleId),
-  ], [selection.startId, selection.targetId, route, selectedOccurrences])
+  ], [selection.startId, selection.targetId, route, shortestSubgraph, selectedOccurrences])
 
   const outDegreeDomainMax = useMemo(
     () => articleOutDegree.reduce<number>((maximum, degree) => (
@@ -197,8 +201,8 @@ export function ExplorePage({
   if (routeInfo.status === 'verified') {
     const distance = routeInfo.distance
     notes.push({
-      label: `Shortest: ${distance ?? '—'} ${distance === 1 ? 'click' : 'clicks'}`,
-      tone: 'good',
+      label: `Shortest path: ${distance ?? '—'} ${distance === 1 ? 'click' : 'clicks'}`,
+      tone: 'neutral',
       title: routeInfo.note,
     })
   } else if (routeInfo.status === 'unreachable') {
@@ -207,7 +211,7 @@ export function ExplorePage({
     notes.push({ label: 'Route failed verification', tone: 'warn', title: routeInfo.note })
   } else if (pairCount?.initialDistance != null) {
     notes.push({
-      label: `Shortest: ${pairCount.initialDistance} ${pairCount.initialDistance === 1 ? 'click' : 'clicks'}`,
+      label: `Shortest path: ${pairCount.initialDistance} ${pairCount.initialDistance === 1 ? 'click' : 'clicks'}`,
       tone: 'neutral',
     })
   }
@@ -219,39 +223,10 @@ export function ExplorePage({
     })
   }
 
-  // An unfinished task selection can't be hidden: the user has to be able to pick a pair.
-  const showControls = controlsOpen || emptyState !== null
-  const normalizeFilters = (value: ExploreFilters) => JSON.stringify({
-    ...value,
-    minTransitionSessions: 0,
-    statuses: [...value.statuses].sort(),
-  })
-  const filtersActive = normalizeFilters(filters) !== normalizeFilters(DEFAULT_EXPLORE_FILTERS)
-
   return (
     <div className="page-layout explore-layout">
-      {!showControls ? (
-        <section className="explore-summary-strip" aria-label="Current task and filters">
-          <span className="explore-summary-task">
-            {selection.startId !== null ? articleLabel(options, selection.startId) : '—'}
-            {' → '}
-            {selection.targetId !== null ? articleLabel(options, selection.targetId) : '—'}
-          </span>
-          <span>
-            {counts.total.toLocaleString()} {counts.total === 1 ? 'session' : 'sessions'}
-            {' · '}{counts.finished.toLocaleString()} finished
-            {' · '}{counts.unfinished.toLocaleString()} unfinished
-          </span>
-          {notes.map((note) => (
-            <span key={note.label} className={`filter-note is-${note.tone}`} title={note.title}>
-              {note.label}
-            </span>
-          ))}
-          {filtersActive ? <span className="filter-note is-warn">Filters active</span> : null}
-          <button type="button" className="text-button" onClick={() => setControlsOpen(true)}>Edit</button>
-        </section>
-      ) : (
       <section className="explore-controls" aria-label="Task and filters">
+        {/* The task selectors never collapse: a pair must always be pickable. */}
         <PairSelector
           options={options}
           startOptions={startOptions}
@@ -271,11 +246,12 @@ export function ExplorePage({
           pairTotal={pairCount?.totalCount ?? null}
           defaultStepCount={stepData.totalStepCount}
           notes={notes}
+          open={controlsOpen}
+          onToggleOpen={() => setControlsOpen((open) => !open)}
           onChange={onChangeFilters}
           onReset={() => onChangeFilters(DEFAULT_EXPLORE_FILTERS)}
         />
       </section>
-      )}
 
       <div className="explore-dashboard explore-graph-dashboard">
         <div className="explore-results">
@@ -308,8 +284,6 @@ export function ExplorePage({
                   focusedArticleId={selection.focusedArticleId}
                   statusFilter={filters.statuses}
                   outDegreeDomainMax={outDegreeDomainMax}
-                  controlsOpen={showControls}
-                  onToggleControls={() => setControlsOpen((open) => !open)}
                   minTransitionSessions={filters.minTransitionSessions}
                   onChangeMinTransitionSessions={(minTransitionSessions) => onChangeFilters({
                     ...filters,
@@ -320,6 +294,7 @@ export function ExplorePage({
                   articleCategories={articleCategories}
                   articleTextWordCount={articleTextWordCount}
                   linkGraph={linkGraph}
+                  shortestSubgraph={shortestSubgraph}
                   selectedOccurrences={selectedOccurrences}
                   onChangeSelectedOccurrences={setSelectedOccurrences}
                   inspectedRouteSessionId={inspectedRouteSessionId}

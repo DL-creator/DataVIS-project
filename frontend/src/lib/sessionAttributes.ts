@@ -2,8 +2,6 @@ import type { SessionRecord, SessionStatus } from '../types.js'
 
 export type SessionOutcomeFilter = 'all' | SessionStatus
 
-export type PatternRepresentation = 'standard' | 'binned' | 'splatter'
-
 export type PatternDensityMode = 'count' | 'proportion'
 
 export type PatternColorScale = 'linear' | 'log'
@@ -75,6 +73,30 @@ export const SESSION_ATTRIBUTES: SessionAttributeDefinition[] = [
     getValue: (record) => Math.max(0, record.rawLength - 1),
   },
   {
+    key: 'forwardClicks',
+    label: 'Forward hyperlink clicks',
+    shortLabel: 'Forward clicks',
+    description: 'Navigation actions that follow an article hyperlink, including revisits, derived as navigation actions minus back clicks.',
+    unit: 'actions', kind: 'count', integer: true, requiresFinished: false,
+    getValue: (record) => Math.max(0, record.rawLength - 1 - record.backClicks),
+  },
+  {
+    key: 'backClicks',
+    label: 'Back clicks',
+    shortLabel: 'Back clicks',
+    description: 'Recorded browser-history back actions excluding the initial landing page.',
+    unit: 'actions', kind: 'count', integer: true, requiresFinished: false,
+    getValue: (record) => record.backClicks,
+  },
+  {
+    key: 'revisits',
+    label: 'Effective revisits',
+    shortLabel: 'Revisits',
+    description: 'Times an effective path returns to an article already visited earlier in the same session.',
+    unit: 'visits', kind: 'count', integer: true, requiresFinished: false,
+    getValue: (record) => record.effectiveRevisits,
+  },
+  {
     key: 'uniqueArticles',
     label: 'Unique visited articles',
     shortLabel: 'Unique articles',
@@ -111,8 +133,8 @@ export const SESSION_ATTRIBUTES: SessionAttributeDefinition[] = [
   },
   {
     key: 'initialDistance',
-    label: 'Shortest-path distance',
-    shortLabel: 'Shortest path',
+    label: 'Initial shortest-path distance',
+    shortLabel: 'Initial distance',
     description: 'Directed shortest-path distance from the recorded start to the intended target. Available when a directed route exists. This is a lower bound, not a reconstructed route.',
     unit: 'links', kind: 'count', integer: true, requiresFinished: false,
     getValue: (record) => record.initialDistance,
@@ -128,7 +150,7 @@ export const SESSION_ATTRIBUTES: SessionAttributeDefinition[] = [
   {
     key: 'startOutDegree',
     label: 'Starting article out-degree',
-    shortLabel: 'Start out-degree',
+    shortLabel: 'Start degree',
     description: 'Distinct directed hyperlinks available from the starting article in the original link graph. Not the same as observed navigation popularity.',
     unit: 'links', kind: 'count', integer: true, requiresFinished: false,
     getValue: (record, context) => {
@@ -163,7 +185,7 @@ export const SESSION_ATTRIBUTES: SessionAttributeDefinition[] = [
   {
     key: 'meanVisitedOutDegree',
     label: 'Mean visited article out-degree',
-    shortLabel: 'Mean visited degree',
+    shortLabel: 'Mean degree',
     description: 'Mean distinct-link out-degree of articles in the effective path. Repeated visits contribute once per effective-path occurrence as stored (effective path may include repeats). Missing when no article degrees are available.',
     unit: 'links', kind: 'count', integer: false, requiresFinished: false,
     getValue: (record) => (typeof record.meanVisitedOutDegree === 'number' && Number.isFinite(record.meanVisitedOutDegree) ? record.meanVisitedOutDegree : null),
@@ -200,9 +222,8 @@ export const SESSION_ATTRIBUTE_BY_KEY: Record<SessionAttributeKey, SessionAttrib
     return result
   }, {} as Record<SessionAttributeKey, SessionAttributeDefinition>)
 
-// Default chosen to support the phase 2 question: first-click hub/connectivity vs efficiency/progress,
-// while avoiding near-duplicates. Excess is finished-only so users can switch outcome; keep it but pair with broad attrs.
 export const DEFAULT_PATTERN_ATTRIBUTES: SessionAttributeKey[] = [
+  'initialDistance',
   'firstClickHubQuality',
   'excessSteps',
   'meanVisitedOutDegree',
@@ -374,11 +395,18 @@ export interface AttributeAxis {
   tickValues: number[]
 }
 
-function buildTicks(min: number, max: number, integer: boolean): number[] {
+function clampToRange(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value))
+}
+
+function buildTicks(min: number, max: number, integer: boolean, binWidth: number): number[] {
   const span = max - min
-  if (integer && span <= 10) {
-    return Array.from({ length: Math.round(span) + 1 }, (_, index) => min + index)
+  if (integer && binWidth === 1 && span <= 20) {
+    const start = Math.round(min + binWidth / 2)
+    const end = Math.round(max - binWidth / 2)
+    return Array.from({ length: Math.max(0, end - start + 1) }, (_, index) => start + index)
   }
+  if (span <= 0) return [min]
   const stepCount = 4
   return Array.from(
     { length: stepCount + 1 },
@@ -397,15 +425,37 @@ export function makeAttributeAxis(
   if (!Number.isFinite(lower)) lower = 0
   if (!Number.isFinite(upper)) upper = lower + 1
   if (!(upper > lower)) upper = lower + 1
+
+  // For rate attributes, clamp domain to [0, 1] to prevent
+  // percentage axes from showing values outside valid range.
+  if (definition.kind === 'rate') {
+    lower = Math.max(0, Math.min(1, lower))
+    upper = Math.max(0, Math.min(1, upper))
+    if (!(upper > lower)) upper = lower + 1
+  }
+
   const span = upper - lower
   const desired = Math.max(2, Math.min(64, Math.round(targetBins)))
   let binWidth = span / desired
   let binCount = desired
   let integer = false
-  if (definition.integer && span <= desired) {
-    integer = true
-    binWidth = 1
-    binCount = Math.max(1, Math.round(span))
+  if (definition.integer) {
+    const intMin = Math.floor(lower)
+    const intMax = Math.ceil(upper)
+    const intSpan = Math.max(1, intMax - intMin)
+    if (intSpan <= desired) {
+      integer = true
+      binWidth = 1
+      lower = intMin - 0.5
+      upper = intMax + 0.5
+      binCount = intMax - intMin + 1
+    } else {
+      integer = true
+      binWidth = Math.max(1, Math.ceil(intSpan / desired))
+      lower = intMin - 0.5
+      binCount = Math.max(1, Math.ceil((intMax - intMin + 1) / binWidth))
+      upper = lower + binCount * binWidth
+    }
   }
   return {
     key: definition.key,
@@ -414,7 +464,7 @@ export function makeAttributeAxis(
     binWidth,
     binCount,
     integer,
-    tickValues: buildTicks(lower, upper, integer),
+    tickValues: buildTicks(lower, upper, integer, binWidth),
   }
 }
 
@@ -698,6 +748,18 @@ export function formatDurationSeconds(seconds: number | null): string {
   return `${remainder}s`
 }
 
+/** Fixed-decimal formatting that never renders a negative zero ("-0.0"). */
+export function formatFixed(value: number, digits: number): string {
+  const zero = (0).toFixed(digits)
+  const text = value.toFixed(digits)
+  return text === `-${zero}` ? zero : text
+}
+
+/** Turn a negative zero produced by rounding into an ordinary zero. */
+export function normalizeZero(value: number): number {
+  return Object.is(value, -0) ? 0 : value
+}
+
 export function formatAttributeValue(
   definition: SessionAttributeDefinition,
   value: number | null,
@@ -706,15 +768,15 @@ export function formatAttributeValue(
     return 'Not available'
   }
   if (definition.kind === 'rate') {
-    return `${(value * 100).toFixed(1)}%`
+    return `${formatFixed(value * 100, 1)}%`
   }
   if (definition.kind === 'duration') {
     return formatDurationSeconds(value)
   }
   if (definition.integer) {
-    return Math.round(value).toLocaleString()
+    return normalizeZero(Math.round(value)).toLocaleString()
   }
-  return value.toFixed(1)
+  return formatFixed(value, 1)
 }
 
 export function formatAxisValue(
@@ -722,27 +784,15 @@ export function formatAxisValue(
   value: number,
 ): string {
   if (definition.kind === 'rate') {
-    return `${(value * 100).toFixed(0)}%`
+    return `${formatFixed(value * 100, 0)}%`
   }
   if (definition.kind === 'duration') {
-    if (value >= 3600) return `${(value / 3600).toFixed(1)}h`
-    if (value >= 60) return `${(value / 60).toFixed(0)}m`
+    if (value >= 3600) return `${formatFixed(value / 3600, 1)}h`
+    if (value >= 60) return `${formatFixed(value / 60, 0)}m`
     return `${Math.round(value)}s`
   }
   if (definition.integer) {
-    return Math.round(value).toLocaleString()
+    return normalizeZero(Math.round(value)).toLocaleString()
   }
-  return value.toFixed(1)
-}
-
-export function formatBinRange(
-  axis: AttributeAxis,
-  definition: SessionAttributeDefinition,
-  index: number,
-): string {
-  const { lower, upper } = binBounds(axis, index)
-  if (axis.integer && axis.binWidth === 1) {
-    return formatAxisValue(definition, Math.round(lower))
-  }
-  return `${formatAxisValue(definition, lower)}–${formatAxisValue(definition, upper)}`
+  return formatFixed(value, 1)
 }

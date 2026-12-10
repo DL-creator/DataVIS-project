@@ -257,7 +257,7 @@ export default function App() {
         <div className="brand">
           <h1>Wikispeedia</h1>
           <p className="brand-subtitle">
-            Inspect routes, compare sessions, and discover statistical patterns.
+            Exploring human navigation through Wikipedia
           </p>
         </div>
         <nav className="page-nav" aria-label="Application pages">
