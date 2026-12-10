@@ -3,7 +3,7 @@ import type { ArticleOption, PairCount, SelectionState } from '../types'
 
 interface PairSelectorProps {
   options: ArticleOption[]
-  selection: SelectionState
+  selection: Pick<SelectionState, 'startId' | 'targetId'>
   pairCount: PairCount | null
   startOptions?: ArticleOption[]
   targetOptions?: ArticleOption[]

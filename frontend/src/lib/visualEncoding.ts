@@ -68,7 +68,7 @@ export function edgeLegendSamples(
   return counts.map((count) => ({ count, width: edgeWidth(count, safeMaximum, scale) }))
 }
 
-export type NodeColorMode = 'frequency' | 'distance' | 'outDegree' | 'completion'
+export type NodeColorMode = 'frequency' | 'distance' | 'outDegree' | 'completion' | 'availableProgress'
 
 export type ValueMapping = 'linear' | 'sqrt'
 
@@ -82,6 +82,7 @@ export const NODE_COLOR_MODE_OPTIONS: readonly NodeColorModeOption[] = [
   { mode: 'distance', label: 'Distance to target' },
   { mode: 'outDegree', label: 'Article out-degree' },
   { mode: 'completion', label: 'Session completion rate' },
+  { mode: 'availableProgress', label: 'Available progress share' },
 ]
 
 export type NodeColorPalette = 'blues' | 'viridis'
@@ -152,6 +153,8 @@ export function nodeColorFraction(
         COMPLETION_RATE_DOMAIN.max,
         COMPLETION_MAPPING,
       )
+    case 'availableProgress':
+      return normalizeRatio(value, 0, 1, 'linear')
   }
 }
 
@@ -232,6 +235,20 @@ export function nodeColorLegend(
         minLabel: '0%',
         maxLabel: '100%',
         missingLabel: null,
+      }
+    }
+    case 'availableProgress': {
+      return {
+        mode,
+        title: 'Available progress share',
+        unit: '%',
+        mapping: 'linear',
+        mappingLabel: 'linear scaling',
+        domainMin: 0,
+        domainMax: 1,
+        minLabel: '0%',
+        maxLabel: '100%',
+        missingLabel: hasMissing ? 'Unavailable' : null,
       }
     }
   }

@@ -6,12 +6,14 @@ import type {
 } from 'react'
 import { select, zoom, zoomIdentity } from 'd3'
 import type { ZoomBehavior, ZoomTransform } from 'd3'
+import { formatArticleIdentifier } from '../lib/articlePairs'
 import { canvasFont } from '../lib/chartTheme'
 import { orderStepColumnsByBarycenter, stepNodeKey } from '../lib/navigationGraph'
 import { ExploreNodeInspector } from './ExploreNodeInspector'
 import { ExploreSessionInspector } from './ExploreSessionInspector'
 import {
   distancesToTarget,
+  navigationOpportunityMetrics,
   occurrenceRoute,
   type LinkGraph,
   type ShortestPathSubgraph,
@@ -309,13 +311,35 @@ export function ExploreStepDiagram({
     storeNodeColorPalette(window.localStorage, colorPalette)
   }, [colorPalette])
 
+  const distances = useMemo(
+    () => distancesToTarget(linkGraph, targetId),
+    [linkGraph, targetId],
+  )
+  const navigationOpportunitiesByArticle = useMemo(
+    () => linkGraph.outgoingTargets.map((_targets, articleId) => (
+      navigationOpportunityMetrics(linkGraph, distances, articleId)
+    )),
+    [linkGraph, distances],
+  )
+
   const maxNodeSessions = Math.max(1, ...data.nodes.map((node) => node.sessionCount))
   const maxLinkSessions = Math.max(1, ...data.links.map((link) => link.sessionCount))
-  const distanceDomainMax = data.nodes.reduce((maximum, node) => (
-    node.distanceToTarget !== null ? Math.max(maximum, node.distanceToTarget) : maximum
-  ), 0)
-  const distanceHasMissing = data.nodes.some((node) => node.distanceToTarget === null)
-  const outDegreeHasMissing = data.nodes.some((node) => node.outDegree === null)
+  const distanceDomainMax = data.nodes.reduce((maximum, node) => {
+    const distance = navigationOpportunitiesByArticle[node.articleId]?.remainingDistance
+    return distance !== null && distance !== undefined ? Math.max(maximum, distance) : maximum
+  }, 0)
+  const distanceHasMissing = data.nodes.some((node) => {
+    const distance = navigationOpportunitiesByArticle[node.articleId]?.remainingDistance
+    return distance === null || distance === undefined
+  })
+  const outDegreeHasMissing = data.nodes.some((node) => {
+    const outDegree = navigationOpportunitiesByArticle[node.articleId]?.outDegree
+    return outDegree === null || outDegree === undefined
+  })
+  const availableProgressHasMissing = data.nodes.some((node) => {
+    const progressShare = navigationOpportunitiesByArticle[node.articleId]?.progressShare
+    return progressShare === null || progressShare === undefined
+  })
 
   const colorDomainMax = colorMode === 'frequency'
     ? maxNodeSessions
@@ -328,7 +352,9 @@ export function ExploreStepDiagram({
     ? distanceHasMissing
     : colorMode === 'outDegree'
       ? outDegreeHasMissing
-      : false
+      : colorMode === 'availableProgress'
+        ? availableProgressHasMissing
+        : false
   const completionFilterMessage = completionFilterNotice(statusFilter)
   const colorLegend = useMemo(
     () => nodeColorLegend(colorMode, colorDomainMax, colorHasMissing),
@@ -410,6 +436,93 @@ export function ExploreStepDiagram({
     () => data.nodes.find((node) => node.key === selectedNodeKey) ?? null,
     [data.nodes, selectedNodeKey],
   )
+
+  const singleSelection = selectedOccurrences.length === 1
+  const singleArticleId = singleSelection ? selectedOccurrences[0].articleId : null
+  const singleStep = singleSelection ? selectedOccurrences[0].step : null
+
+  const observedOutgoingChoices = useMemo(() => {
+    if (singleStep === null || singleArticleId === null) {
+      return []
+    }
+    return data.links.filter(
+      (link) => link.fromArticleId === singleArticleId && link.fromStep === singleStep
+    )
+  }, [data.links, singleStep, singleArticleId])
+
+  const observedChoiceMap = useMemo(() => {
+    const map = new Map<number, StepLinkStats>()
+    for (const link of observedOutgoingChoices) {
+      map.set(link.toArticleId, link)
+    }
+    return map
+  }, [observedOutgoingChoices])
+
+  const articleOutLinksForSelection = useMemo(() => {
+    if (singleArticleId === null) {
+      return null
+    }
+    return articleOutLinks[singleArticleId] ?? null
+  }, [singleArticleId, articleOutLinks])
+
+  const tableRows = useMemo(() => {
+    if (singleArticleId === null || singleStep === null || articleOutLinksForSelection === null) {
+      return []
+    }
+    const currentDistance = distances.distance?.[singleArticleId] ?? null
+    const rows: Array<{
+      targetIdentifier: string
+      targetLabel: string
+      targetDistance: number | null
+      distanceChange: number | null
+      finishedCount: number
+      unfinishedCount: number
+      totalObserved: number
+    }> = []
+
+    for (const targetIdentifier of articleOutLinksForSelection) {
+      const targetId = linkGraph.idByIdentifier.get(targetIdentifier) ?? null
+      const targetLabel = targetId === null
+        ? formatArticleIdentifier(targetIdentifier)
+        : articleLabel(options, targetId)
+      const targetDistance = targetId === null
+        ? null
+        : distances.distance[targetId] ?? null
+      const observedLink = targetId === null ? null : observedChoiceMap.get(targetId) ?? null
+
+      let finishedCount = 0
+      let unfinishedCount = 0
+      let totalObserved = 0
+
+      if (observedLink) {
+        totalObserved = observedLink.sessionCount
+        for (const sessionId of observedLink.sessionIds) {
+          const record = recordById.get(sessionId)
+          if (record && record.status === 'finished') {
+            finishedCount += 1
+          } else if (record) {
+            unfinishedCount += 1
+          }
+        }
+      }
+
+      const distanceChange = targetDistance !== null && currentDistance !== null
+        ? targetDistance - currentDistance
+        : null
+
+      rows.push({
+        targetIdentifier,
+        targetLabel,
+        targetDistance,
+        distanceChange,
+        finishedCount,
+        unfinishedCount,
+        totalObserved,
+      })
+    }
+
+    return rows
+  }, [singleArticleId, singleStep, articleOutLinksForSelection, observedChoiceMap, recordById, options, distances, linkGraph])
   const inspectedSessionIds = useMemo(() => {
     if (selectedOccurrences.length === 0) {
       return []
@@ -456,10 +569,6 @@ export function ExploreStepDiagram({
     ? data.columns[data.columns.length - 1].step
     : 0
 
-  const distances = useMemo(
-    () => distancesToTarget(linkGraph, targetId),
-    [linkGraph, targetId],
-  )
   const globalRoute = useMemo(
     () => startId === null
       ? null
@@ -738,11 +847,13 @@ export function ExploreStepDiagram({
       case 'frequency':
         return node.sessionCount
       case 'distance':
-        return node.distanceToTarget
+        return navigationOpportunitiesByArticle[node.articleId]?.remainingDistance ?? null
       case 'outDegree':
-        return node.outDegree
+        return navigationOpportunitiesByArticle[node.articleId]?.outDegree ?? null
       case 'completion':
         return node.completionRate
+      case 'availableProgress':
+        return navigationOpportunitiesByArticle[node.articleId]?.progressShare ?? null
     }
   }
 
@@ -751,24 +862,64 @@ export function ExploreStepDiagram({
     return nodeColorFromFraction(colorPalette, fraction)
   }
 
+  function navigationOpportunityLines(node: StepNodeStats): string[] {
+    const metrics = navigationOpportunitiesByArticle[node.articleId]
+    const lines: string[] = []
+
+    if (metrics && metrics.outDegree !== null) {
+      lines.push(`Out-degree: ${metrics.outDegree} outgoing hyperlink${metrics.outDegree === 1 ? '' : 's'}`)
+    } else {
+      lines.push('Out-degree: unknown')
+    }
+
+    if (metrics && metrics.remainingDistance !== null) {
+      lines.push(`Remaining shortest-path distance: ${metrics.remainingDistance} ${metrics.remainingDistance === 1 ? 'click' : 'clicks'}`)
+    } else {
+      lines.push('Remaining shortest-path distance: unreachable or unavailable')
+    }
+
+    if (!metrics || metrics.progressLinkCount === null || metrics.outDegree === null) {
+      lines.push('Progress-making hyperlinks: unavailable')
+    } else if (metrics.outDegree === 0) {
+      lines.push('Progress-making hyperlinks: 0/0 (not applicable)')
+    } else {
+      const progressPercentage = metrics.progressShare === null ? null : metrics.progressShare * 100
+      lines.push(
+        `Progress-making hyperlinks: ${metrics.progressLinkCount}/${metrics.outDegree}`
+        + (progressPercentage === null ? '' : ` (${progressPercentage.toFixed(1)}%)`),
+      )
+    }
+
+    lines.push(
+      !metrics || metrics.progressShare === null
+        ? 'Available progress share: unavailable'
+        : `Available progress share: ${(metrics.progressShare * 100).toFixed(1)}%`,
+    )
+    return lines
+  }
+
   function nodeColorTooltipLines(node: StepNodeStats): string[] {
     switch (colorMode) {
       case 'frequency':
         return [
           `Color: Visit frequency — ${node.sessionCount.toLocaleString()} distinct sessions (square-root scaling)`,
         ]
-      case 'distance':
+      case 'distance': {
+        const distance = nodeEncodedValue(node)
         return [
-          node.distanceToTarget === null
+          distance === null
             ? 'Color: Distance to target — unreachable / unavailable (linear scaling)'
-            : `Color: Distance to target — ${node.distanceToTarget.toLocaleString()} steps (linear scaling)`,
+            : `Color: Distance to target — ${distance.toLocaleString()} steps (linear scaling)`,
         ]
-      case 'outDegree':
+      }
+      case 'outDegree': {
+        const outDegree = nodeEncodedValue(node)
         return [
-          node.outDegree === null
+          outDegree === null
             ? 'Color: Article out-degree — unknown (square-root scaling)'
-            : `Color: Article out-degree — ${node.outDegree.toLocaleString()} outgoing links (square-root scaling)`,
+            : `Color: Article out-degree — ${outDegree.toLocaleString()} outgoing links (square-root scaling)`,
         ]
+      }
       case 'completion': {
         const lines = [
           `Color: Session completion rate — ${(node.completionRate * 100).toFixed(1)}% (${node.completionFinishedCount.toLocaleString()} / ${node.sessionCount.toLocaleString()} sessions; fixed 0–100% domain)`,
@@ -777,6 +928,17 @@ export function ExploreStepDiagram({
           lines.push(completionFilterMessage)
         }
         return lines
+      }
+      case 'availableProgress': {
+        const progress = nodeEncodedValue(node)
+        if (progress !== null) {
+          return [
+            `Color: Available progress share — ${(progress * 100).toFixed(1)}% of outgoing hyperlinks reduce remaining distance`,
+          ]
+        }
+        return [
+          'Color: Available progress share — unknown',
+        ]
       }
     }
   }
@@ -1113,31 +1275,14 @@ export function ExploreStepDiagram({
       </div>
 
       {showShortestRoutes ? (
-        <div className="shortest-route-info" role="status" aria-live="polite">
-          <strong>Shortest routes</strong>
-          {shortestSubgraph.status === 'ok' ? (
-            <span>
-              {shortestSubgraph.distance}{' '}
-              {shortestSubgraph.distance === 1 ? 'click' : 'clicks'}
-              {' · '}
-              {shortestSubgraph.pathCount?.toLocaleString() ?? '—'}{' '}
-              {shortestSubgraph.pathCount === 1n ? 'shortest route' : 'shortest routes'}
-            </span>
-          ) : shortestSubgraph.status === 'target' ? (
-            <span>Start and target are the same article.</span>
-          ) : shortestSubgraph.status === 'unreachable' ? (
-            <span>No directed route exists from the start to the target in the original hyperlink graph.</span>
-          ) : (
-            <span>Choose a start and a target to compute shortest routes.</span>
-          )}
-          <span className="shortest-route-info-note">
-            Teal marks theoretical shortest hyperlink routes from the original graph; solid teal is
-            observed in the current selection, dashed teal is not observed in the current selection.
+        <>
+          <span className="shortest-route-summary">
+            {shortestSubgraph.pathCount?.toLocaleString() ?? '—'} shortest route{shortestSubgraph.pathCount !== 1n ? 's' : ''} · {shortestSubgraph.distance} click{shortestSubgraph.distance === 1 ? '' : 's'}
           </span>
           {shortestSubgraph.status === 'ok' && globalRoute && globalRoute.status === 'ok' ? (
-            <details className="shortest-route-info-details">
-              <summary>Show one example route</summary>
-              <ol className="shortest-route-info-sequence">
+            <details className="shortest-route-example" aria-label="Show one example route">
+              <summary>Example route</summary>
+              <ol className="shortest-route-example-sequence">
                 {globalRoute.articleIds.map((articleId, index) => (
                   <li key={`${index}-${articleId}`}>
                     <span>{articleLabel(options, articleId)}</span>
@@ -1147,7 +1292,7 @@ export function ExploreStepDiagram({
               </ol>
             </details>
           ) : null}
-        </div>
+        </>
       ) : null}
 
       <div className="step-diagram-workspace" style={panelHeight === null ? undefined : { flex: '1 1 0', minHeight: 0 }}>
@@ -1415,6 +1560,7 @@ export function ExploreStepDiagram({
                         ...(showShortestRoutes && shortestMemberNodeKeys.has(node.key)
                           ? ['On a theoretical shortest route (step-aligned)']
                           : []),
+                        ...navigationOpportunityLines(node),
                         ...colorLines,
                       ],
                     )
@@ -1793,6 +1939,47 @@ export function ExploreStepDiagram({
                 {inspectedSessionIds.length === 0 && selectedOccurrences.length > 0 ? (
                   <p className="selection-empty">No sessions pass through all selected occurrences under the current filters.</p>
                 ) : null}
+                {singleSelection && (
+                  <div className="hyperlink-table-section" style={{ overflow: 'auto', maxHeight: '400px' }}>
+                    <h4 className="section-header">Available outgoing hyperlinks</h4>
+                    {articleOutLinksForSelection === null ? (
+                      <p className="node-context-help">Outgoing hyperlink data is unavailable.</p>
+                    ) : (
+                      <table className="hyperlink-table">
+                        <thead>
+                          <tr>
+                            <th>Article</th>
+                            <th>Remaining distance</th>
+                            <th>Distance change</th>
+                            <th>Finished</th>
+                            <th>Unfinished</th>
+                            <th>Total</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {tableRows.map((row) => (
+                            <tr key={row.targetIdentifier}>
+                              <td>{row.targetLabel}</td>
+                              <td>
+                                {row.targetDistance !== null
+                                  ? `${row.targetDistance} ${row.targetDistance === 1 ? 'click' : 'clicks'}`
+                                  : 'unreachable or unavailable'}
+                              </td>
+                              <td>
+                                {row.distanceChange !== null
+                                  ? `${row.distanceChange > 0 ? '+' : ''}${row.distanceChange} ${row.distanceChange === 1 ? 'click' : 'clicks'}`
+                                  : 'unknown'}
+                              </td>
+                              <td>{row.finishedCount}</td>
+                              <td>{row.unfinishedCount}</td>
+                              <td>{row.totalObserved}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </div>
+                )}
               </>
             )}
           </aside>

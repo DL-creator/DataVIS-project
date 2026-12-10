@@ -1,5 +1,7 @@
-import type { ExploreFilters as FilterValues } from '../types'
+import type { ArticleOption, ExploreFilters as FilterValues, PairCount } from '../types'
 import { FilterChip, FilterToolbar } from './FilterToolbar'
+import { PairSelector } from './PairSelector'
+import { articleLabel } from '../lib/sessionRecords'
 
 export interface FilterPanelNote {
   label: string
@@ -19,6 +21,13 @@ interface ExploreFilterPanelProps {
   onToggleOpen: () => void
   onChange: (filters: FilterValues) => void
   onReset: () => void
+  pairCount: PairCount | null
+  onChangePair: (startId: number | null, targetId: number | null) => void
+  selectionStartId: number | null
+  selectionTargetId: number | null
+  options: ArticleOption[]
+  startOptions: ArticleOption[]
+  targetOptions: ArticleOption[]
 }
 
 function describeRange(label: string, min: number | null, max: number | null): string | null {
@@ -99,6 +108,13 @@ export function ExploreFilterPanel({
   onToggleOpen,
   onChange,
   onReset,
+  pairCount,
+  onChangePair,
+  selectionStartId,
+  selectionTargetId,
+  options,
+  startOptions,
+  targetOptions,
 }: ExploreFilterPanelProps) {
   function toggleStatus(status: 'finished' | 'unfinished') {
     const statuses = filters.statuses.includes(status)
@@ -135,12 +151,32 @@ export function ExploreFilterPanel({
           ))}
         </>
       )}
-      collapsedSummary={activeFilters.map((label) => (
-        <FilterChip key={label} tone="warn">{label}</FilterChip>
-      ))}
+      collapsedSummary={selectionStartId !== null || selectionTargetId !== null ? (
+        <span>
+          {selectionStartId !== null && selectionTargetId !== null ? (
+            `${articleLabel(options, selectionStartId)} → ${articleLabel(options, selectionTargetId)}`
+          ) : ''} ·
+          {filteredTotal.toLocaleString()} of {pairTotal?.toLocaleString() ?? '—'} sessions ·
+          {filteredFinished.toLocaleString()} finished · {filteredUnfinished.toLocaleString()} unfinished
+        </span>
+      ) : (
+        activeFilters.map((label) => (
+          <FilterChip key={label} tone="warn">{label}</FilterChip>
+        ))
+      )}
       actions={<button type="button" className="text-button" onClick={onReset}>Reset</button>}
     >
       <div className="filter-row">
+        <PairSelector
+          options={options}
+          startOptions={startOptions}
+          targetOptions={targetOptions}
+          showSwap={false}
+          compact={false}
+          selection={{ startId: selectionStartId, targetId: selectionTargetId }}
+          pairCount={pairCount}
+          onChange={onChangePair}
+        />
         <div className="filter-field" role="group" aria-label="Outcome">
           <span className="filter-field-title">Outcome</span>
           <div className="filter-checks">

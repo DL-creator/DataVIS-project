@@ -94,7 +94,7 @@ export function ExplorePage({
 
   const baseFiltered = useMemo(() => filterSessionRecords(records, filters), [records, filters])
   const { selected: scopeSelected, all: scopeAll } = useMemo(
-    () => (compareExploreContext !== null ? filterSessionRecordsByCompareGroups(baseFiltered, compareExploreContext) : { selected: baseFiltered, all: baseFiltered }),
+    () => (compareExploreContext?.groupA && compareExploreContext?.groupB ? filterSessionRecordsByCompareGroups(baseFiltered, compareExploreContext) : { selected: baseFiltered, all: baseFiltered }),
     [baseFiltered, compareExploreContext],
   )
   const filtered = useMemo(() => (compareScope === 'selected' ? scopeSelected : scopeAll), [compareScope, scopeSelected, scopeAll])
@@ -270,49 +270,6 @@ export function ExplorePage({
   return (
     <div className="page-layout explore-layout">
       <section className="explore-controls" aria-label="Task and filters">
-        {/* The task selectors never collapse: a pair must always be pickable. */}
-        <PairSelector
-          options={options}
-          startOptions={startOptions}
-          targetOptions={targetOptions}
-          showSwap={false}
-          compact
-          selection={selection}
-          pairCount={pairCount}
-          onChange={handleChangePair}
-        />
-
-        {compareExploreContext !== null && (
-          <div className="explore-scope-control" aria-label="Session scope">
-            <button
-              type="button"
-              className={compareScope === 'selected' ? 'button is-selected' : 'button'}
-              onClick={() => setCompareScope('selected')}
-              aria-pressed={compareScope === 'selected'}
-            >
-              <span className="visually-hidden">Selected comparison groups</span>
-              {compareScope === 'selected' ? (
-                <span className="scope-count">
-                  {filtered.length.toLocaleString()} sessions
-                </span>
-              ) : null}
-            </button>
-            <button
-              type="button"
-              className={compareScope === 'all' ? 'button is-selected' : 'button'}
-              onClick={() => setCompareScope('all')}
-              aria-pressed={compareScope === 'all'}
-            >
-              <span className="visually-hidden">All sessions for this pair</span>
-              {compareScope === 'all' ? (
-                <span className="scope-count">
-                  {filtered.length.toLocaleString()} sessions
-                </span>
-              ) : null}
-            </button>
-          </div>
-        )}
-
         <ExploreFilterPanel
           filters={filters}
           filteredTotal={counts.total}
@@ -325,6 +282,13 @@ export function ExplorePage({
           onToggleOpen={() => setControlsOpen((open) => !open)}
           onChange={onChangeFilters}
           onReset={() => onChangeFilters(DEFAULT_EXPLORE_FILTERS)}
+          pairCount={pairCount}
+          onChangePair={handleChangePair}
+          selectionStartId={selection.startId}
+          selectionTargetId={selection.targetId}
+          options={options}
+          startOptions={startOptions}
+          targetOptions={targetOptions}
         />
       </section>
 

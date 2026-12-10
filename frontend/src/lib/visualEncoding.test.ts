@@ -150,6 +150,8 @@ test('legend describes each mode with the correct units and normalization', () =
   assert.equal(outDegree.missingLabel, 'Unknown out-degree')
 
   assert.equal(nodeColorLegend('outDegree', 294, false).missingLabel, null)
+  assert.equal(nodeColorLegend('availableProgress', 1, true).missingLabel, 'Unavailable')
+  assert.equal(nodeColorLegend('availableProgress', 1, false).missingLabel, null)
 })
 
 test('node label colors keep readable contrast against light and dark fills', () => {

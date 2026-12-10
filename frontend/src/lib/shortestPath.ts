@@ -1,6 +1,7 @@
 export interface LinkGraph {
   forward: number[][]
   reverse: number[][]
+  outgoingTargets: Array<Array<number | null> | null>
   idByIdentifier: Map<string, number>
 }
 
@@ -8,6 +9,13 @@ export interface TargetDistances {
   targetId: number | null
   distance: Array<number | null>
   next: Array<number | null>
+}
+
+export interface NavigationOpportunityMetrics {
+  outDegree: number | null
+  remainingDistance: number | null
+  progressLinkCount: number | null
+  progressShare: number | null
 }
 
 export type DistanceClassification =
@@ -31,19 +39,22 @@ export function buildLinkGraph(
     idByIdentifier.set(identifier, id)
   })
 
-  const forward: number[][] = articleIdentifiers.map((_identifier, sourceId) => {
+  const outgoingTargets: Array<Array<number | null> | null> = articleIdentifiers.map((_identifier, sourceId) => {
     const links = articleOutLinks[sourceId] ?? null
-    if (!links) {
-      return []
+    if (links === null) {
+      return null
     }
-    const targets = new Set<number>()
-    for (const identifier of links) {
-      const targetId = idByIdentifier.get(identifier)
-      if (targetId !== undefined && targetId !== sourceId) {
-        targets.add(targetId)
+    return [...new Set(links)].map((identifier) => idByIdentifier.get(identifier) ?? null)
+  })
+
+  const forward: number[][] = outgoingTargets.map((targets, sourceId) => {
+    const resolvedTargets = new Set<number>()
+    for (const targetId of targets ?? []) {
+      if (targetId !== null && targetId !== sourceId) {
+        resolvedTargets.add(targetId)
       }
     }
-    return [...targets].sort((left, right) => left - right)
+    return [...resolvedTargets].sort((left, right) => left - right)
   })
 
   const reverse: number[][] = articleIdentifiers.map(() => [])
@@ -53,7 +64,7 @@ export function buildLinkGraph(
     }
   })
 
-  return { forward, reverse, idByIdentifier }
+  return { forward, reverse, outgoingTargets, idByIdentifier }
 }
 
 /**
@@ -89,6 +100,38 @@ export function distancesToTarget(
   }
 
   return { targetId, distance, next }
+}
+
+export function navigationOpportunityMetrics(
+  graph: LinkGraph,
+  distances: TargetDistances,
+  sourceId: number,
+): NavigationOpportunityMetrics {
+  const outgoingTargets = graph.outgoingTargets[sourceId] ?? null
+  const remainingDistance = distances.distance[sourceId] ?? null
+  const outDegree = outgoingTargets?.length ?? null
+
+  if (outgoingTargets === null || remainingDistance === null) {
+    return { outDegree, remainingDistance, progressLinkCount: null, progressShare: null }
+  }
+  if (outgoingTargets.length === 0) {
+    return { outDegree, remainingDistance, progressLinkCount: 0, progressShare: null }
+  }
+
+  const progressLinkCount = outgoingTargets.filter((targetId) => {
+    if (targetId === null) {
+      return false
+    }
+    const targetDistance = distances.distance[targetId] ?? null
+    return targetDistance !== null && targetDistance < remainingDistance
+  }).length
+
+  return {
+    outDegree,
+    remainingDistance,
+    progressLinkCount,
+    progressShare: progressLinkCount / outgoingTargets.length,
+  }
 }
 
 export function shortestPathFrom(

@@ -6355,3 +6355,6 @@ svg text { font-family: var(--wiki-body); }
   .compare-support-chart svg text { font-size: 11px; }
   .compare-support-chart svg .axis-title { font-size: 12px; }
 }
+
+.explore-controls { display: block; }
+.explore-controls .pair-status-counts { display: none; }

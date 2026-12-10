@@ -4,6 +4,7 @@ import {
   buildLinkGraph,
   classifyDistance,
   distancesToTarget,
+  navigationOpportunityMetrics,
   occurrenceRoute,
   shortestPathFrom,
 } from './shortestPath.js'
@@ -30,6 +31,64 @@ test('reverse BFS yields shortest distances and one valid route', () => {
   assert.deepEqual(shortestPathFrom(distances, 0), [0, 1, 3])
   assert.deepEqual(shortestPathFrom(distances, 3), [3])
   assert.equal(shortestPathFrom(distances, 4), null)
+})
+
+test('navigation opportunities resolve article identifiers against the directed graph', () => {
+  const opportunityGraph = buildLinkGraph(
+    ['Earth', 'Intermediate', 'DeadEnd', 'Viking', 'Isolated', 'UnknownLinks'],
+    [
+      ['Intermediate', 'DeadEnd', 'MissingTarget', 'DeadEnd'],
+      ['Viking'],
+      [],
+      [],
+      ['DeadEnd'],
+      null,
+    ],
+  )
+  const distances = distancesToTarget(opportunityGraph, 3)
+
+  assert.equal(distances.distance[0], 2)
+  assert.deepEqual(navigationOpportunityMetrics(opportunityGraph, distances, 0), {
+    outDegree: 3,
+    remainingDistance: 2,
+    progressLinkCount: 1,
+    progressShare: 1 / 3,
+  })
+})
+
+test('navigation opportunities preserve zero, unreachable, and unavailable values', () => {
+  const opportunityGraph = buildLinkGraph(
+    ['Target', 'Unreachable', 'UnknownLinks', 'DeadEnd', 'TargetWithLinks'],
+    [[], ['DeadEnd'], null, [], ['DeadEnd']],
+  )
+  const distances = distancesToTarget(opportunityGraph, 0)
+
+  assert.deepEqual(navigationOpportunityMetrics(opportunityGraph, distances, 0), {
+    outDegree: 0,
+    remainingDistance: 0,
+    progressLinkCount: 0,
+    progressShare: null,
+  })
+  assert.deepEqual(navigationOpportunityMetrics(opportunityGraph, distances, 1), {
+    outDegree: 1,
+    remainingDistance: null,
+    progressLinkCount: null,
+    progressShare: null,
+  })
+  assert.deepEqual(navigationOpportunityMetrics(opportunityGraph, distances, 2), {
+    outDegree: null,
+    remainingDistance: null,
+    progressLinkCount: null,
+    progressShare: null,
+  })
+
+  const targetWithLinksDistances = distancesToTarget(opportunityGraph, 4)
+  assert.deepEqual(navigationOpportunityMetrics(opportunityGraph, targetWithLinksDistances, 4), {
+    outDegree: 1,
+    remainingDistance: 0,
+    progressLinkCount: 0,
+    progressShare: 0,
+  })
 })
 
 test('unreachable and missing targets are reported without inventing links', () => {
