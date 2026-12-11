@@ -1,4 +1,5 @@
 ﻿import { useEffect, useMemo, useRef, useState } from 'react'
+import { interpolateBlues, scaleSequential } from 'd3'
 import {
   binBounds,
   binIndex,
@@ -14,7 +15,6 @@ import {
   sessionsInRegion,
   SESSION_ATTRIBUTE_BY_KEY,
 } from '../lib/sessionAttributes'
-import { PATTERN_DENSITY_COLOR } from '../lib/visualEncoding'
 import { AXIS_TICK_FONT_SIZE, AXIS_TITLE_FONT_SIZE, canvasFont, SESSION_POINT_STYLE } from '../lib/chartTheme'
 import type {
   AttributeAxis,
@@ -50,11 +50,41 @@ interface BrushState { x0: number; y0: number; x1: number; y1: number }
 interface DragState { mode: 'pan' | 'brush'; startX: number; startY: number; view: ViewBox; moved: boolean }
 interface HoverState { clientX: number; clientY: number; xValue: number; yValue: number; count: number | null; selectedCount: number | null; label?: string }
 
-const MARGIN_LEFT = 66
+const MARGIN_LEFT = 84
 const MARGIN_TOP = 18
 const MARGIN_RIGHT = 16
-const MARGIN_BOTTOM = 46
+const MARGIN_BOTTOM_FLAT = 46    // histogram: horizontal tick labels
+const MARGIN_BOTTOM_ANGLED = 62  // points / binned: angled tick labels need more room
+const X_LABEL_ANGLE = (35 * Math.PI) / 180
+const MINOR_DIVISIONS = 5
 const CLICK_TOLERANCE = 4
+
+/** Round the count axis up to a "nice" maximum with whole-number ticks (0, 10k, 20k, ...). */
+function niceCountAxis(maxCount: number, targetTicks = 4): { max: number; ticks: number[] } {
+  const rawStep = Math.max(1, maxCount) / targetTicks
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep))
+  const residual = rawStep / magnitude
+  const step = Math.max(1, (residual <= 1 ? 1 : residual <= 2 ? 2 : residual <= 5 ? 5 : 10) * magnitude)
+  const tickCount = Math.max(1, Math.ceil(Math.max(1, maxCount) / step))
+  return { max: tickCount * step, ticks: Array.from({ length: tickCount + 1 }, (_, i) => i * step) }
+}
+
+/** Values halfway between major ticks (MINOR_DIVISIONS per tick step), excluding the major ticks themselves. */
+function minorValues(ticks: readonly number[], lo: number, hi: number): number[] {
+  if (ticks.length < 2) return []
+  const minorStep = (ticks[1] - ticks[0]) / MINOR_DIVISIONS
+  if (!(minorStep > 0)) return []
+  // Integer-valued axes (e.g. link distance 0..7) would get meaningless fractional lines.
+  if (ticks.every(Number.isInteger) && !Number.isInteger(minorStep)) return []
+  const start = ticks[0]
+  const first = Math.ceil((lo - start) / minorStep)
+  const last = Math.floor((hi - start) / minorStep)
+  const out: number[] = []
+  for (let i = first; i <= last; i += 1) {
+    if (((i % MINOR_DIVISIONS) + MINOR_DIVISIONS) % MINOR_DIVISIONS !== 0) out.push(start + i * minorStep)
+  }
+  return out
+}
 
 function clamp(value: number, min: number, max: number): number { return Math.min(max, Math.max(min, value)) }
 
@@ -87,7 +117,7 @@ export function PatternsFocusedView({
   const xColumn = data.columns[xKey]
   const yColumn = data.columns[yKey]
   const histogramMode = display === 'histogram' || xKey === yKey
-  const color = PATTERN_DENSITY_COLOR
+  const color = useMemo(() => scaleSequential(interpolateBlues).domain([0, 1]), [])
 
   const defaultY0 = histogramMode ? 0 : baseYAxis.min
   const defaultY1 = histogramMode ? 1 : baseYAxis.max
@@ -124,14 +154,16 @@ export function PatternsFocusedView({
 
   const geometry = useMemo(() => {
     const width = Math.max(80, viewport.width - MARGIN_LEFT - MARGIN_RIGHT)
-    const height = Math.max(60, viewport.height - MARGIN_TOP - MARGIN_BOTTOM)
-    return { left: MARGIN_LEFT, top: MARGIN_TOP, width, height, bottom: MARGIN_TOP + height, right: MARGIN_LEFT + width }
-  }, [viewport.height, viewport.width])
+    const marginBottom = histogramMode ? MARGIN_BOTTOM_FLAT : MARGIN_BOTTOM_ANGLED
+    const height = Math.max(60, viewport.height - MARGIN_TOP - marginBottom)
+    return { left: MARGIN_LEFT, top: MARGIN_TOP, width, height, bottom: MARGIN_TOP + height, right: MARGIN_LEFT + width, marginBottom }
+  }, [histogramMode, viewport.height, viewport.width])
 
   const viewXAxis = useMemo(() => makeAttributeAxis(xDefinition, view.x0, view.x1, binCount), [binCount, view.x0, view.x1, xDefinition])
   const viewYAxis = useMemo(() => makeAttributeAxis(yDefinition, view.y0, view.y1, binCount), [binCount, view.y0, view.y1, yDefinition])
 
   const histogram = useMemo(() => histogramMode ? buildHistogram(xColumn, viewXAxis, selectedIndexes) : null, [histogramMode, xColumn, viewXAxis, selectedIndexes])
+  const countAxis = useMemo(() => niceCountAxis(histogram?.maxCount ?? 1), [histogram?.maxCount])
   const viewPair = useMemo(() => (!histogramMode && display === 'binned' ? buildBinnedPair(data, xKey, yKey, viewXAxis, viewYAxis) : null), [data, display, histogramMode, viewXAxis, viewYAxis, xKey, yKey])
   const selectedBins = useMemo(() => (viewPair ? buildSelectedBinCounts(data, selectedIndexes, xKey, yKey, viewXAxis, viewYAxis) : null), [data, selectedIndexes, viewPair, viewXAxis, viewYAxis, xKey, yKey])
   const maxDensity = viewPair ? densityValue(viewPair.maxCount, viewPair.valid, densityMode) : 0
@@ -139,18 +171,12 @@ export function PatternsFocusedView({
 
   function mapX(value: number): number { return geometry.left + ((value - view.x0) / (view.x1 - view.x0 || 1)) * geometry.width }
   function mapY(value: number): number {
-    if (histogramMode) {
-      const maxCount = Math.max(1, histogram?.maxCount ?? 1)
-      return geometry.bottom - (value / maxCount) * geometry.height
-    }
+    if (histogramMode) return geometry.bottom - (value / countAxis.max) * geometry.height
     return geometry.bottom - ((value - view.y0) / (view.y1 - view.y0 || 1)) * geometry.height
   }
   function unmapX(pixel: number): number { return view.x0 + ((pixel - geometry.left) / geometry.width) * (view.x1 - view.x0) }
   function unmapY(pixel: number): number {
-    if (histogramMode) {
-      const maxCount = Math.max(1, histogram?.maxCount ?? 1)
-      return ((geometry.bottom - pixel) / geometry.height) * maxCount
-    }
+    if (histogramMode) return ((geometry.bottom - pixel) / geometry.height) * countAxis.max
     return view.y0 + ((geometry.bottom - pixel) / geometry.height) * (view.y1 - view.y0)
   }
 
@@ -169,50 +195,33 @@ export function PatternsFocusedView({
     context.fillStyle = '#ffffff'
     context.fillRect(0, 0, viewport.width, viewport.height)
 
-    const { left, top, width, height, bottom, right } = geometry
+    const { left, top, width, height, bottom, right, marginBottom } = geometry
 
-    context.strokeStyle = '#e7edf1'
     context.lineWidth = 1
+    const drawV = (x: number) => { context.beginPath(); context.moveTo(x, top); context.lineTo(x, bottom); context.stroke() }
+    const drawH = (y: number) => { context.beginPath(); context.moveTo(left, y); context.lineTo(right, y); context.stroke() }
 
     if (histogramMode) {
-      const maxCount = Math.max(1, histogram?.maxCount ?? 1)
-      for (let i = 0; i <= 4; i += 1) {
-        const y = mapY(Math.round((maxCount * i) / 4))
-        context.beginPath()
-        context.moveTo(left, y)
-        context.lineTo(right, y)
-        context.stroke()
-      }
-      } else if (display !== 'standard') {
-        // Binned gridlines: align with actual bin boundaries
-        const xBinMin = Math.max(0, Math.ceil((view.x0 - viewXAxis.min) / viewXAxis.binWidth))
-        const xBinMax = Math.min(viewXAxis.binCount, Math.floor((view.x1 - viewXAxis.min) / viewXAxis.binWidth))
-        for (let i = xBinMin; i <= xBinMax; i += 1) {
-          const binLower = viewXAxis.min + i * viewXAxis.binWidth
-          const x = mapX(binLower)
-          context.beginPath()
-          context.moveTo(x, top)
-          context.lineTo(x, bottom)
-          context.stroke()
-        }
-        const yBinMin = Math.max(0, Math.ceil((view.y0 - viewYAxis.min) / viewYAxis.binWidth))
-        const yBinMax = Math.min(viewYAxis.binCount, Math.floor((view.y1 - viewYAxis.min) / viewYAxis.binWidth))
-        for (let i = yBinMin; i <= yBinMax; i += 1) {
-          const binLower = viewYAxis.min + i * viewYAxis.binWidth
-          const y = mapY(binLower)
-          context.beginPath()
-          context.moveTo(left, y)
-          context.lineTo(right, y)
-          context.stroke()
-        }
-      } else {
-      // Point-based gridlines: align with axis ticks
-      const xTicks = viewXAxis.tickValues.filter((tick) => tick >= view.x0 && tick <= view.x1)
-      const yTicks = histogramMode
-        ? Array.from({ length: 5 }, (_, i) => Math.round((Math.max(1, histogram?.maxCount ?? 1) * i) / 4))
-        : viewYAxis.tickValues.filter((tick) => tick >= view.y0 && tick <= view.y1)
-      for (const tick of xTicks) { const x = mapX(tick); context.beginPath(); context.moveTo(x, top); context.lineTo(x, bottom); context.stroke() }
-      for (const tick of yTicks) { const y = mapY(tick); context.beginPath(); context.moveTo(left, y); context.lineTo(right, y); context.stroke() }
+      // Histogram: horizontal gridlines at the count ticks only (the bars already mark the x bins).
+      context.strokeStyle = '#e7edf1'
+      for (const tick of countAxis.ticks) drawH(mapY(tick))
+    } else if (display !== 'standard') {
+      // Binned gridlines: align with actual bin boundaries
+      context.strokeStyle = '#e7edf1'
+      const xBinMin = Math.max(0, Math.ceil((view.x0 - viewXAxis.min) / viewXAxis.binWidth))
+      const xBinMax = Math.min(viewXAxis.binCount, Math.floor((view.x1 - viewXAxis.min) / viewXAxis.binWidth))
+      for (let i = xBinMin; i <= xBinMax; i += 1) drawV(mapX(viewXAxis.min + i * viewXAxis.binWidth))
+      const yBinMin = Math.max(0, Math.ceil((view.y0 - viewYAxis.min) / viewYAxis.binWidth))
+      const yBinMax = Math.min(viewYAxis.binCount, Math.floor((view.y1 - viewYAxis.min) / viewYAxis.binWidth))
+      for (let i = yBinMin; i <= yBinMax; i += 1) drawH(mapY(viewYAxis.min + i * viewYAxis.binWidth))
+    } else {
+      // Points: faint minor lines between ticks, then major lines at the labelled ticks
+      context.strokeStyle = '#f1f5f7'
+      for (const value of minorValues(viewXAxis.tickValues, view.x0, view.x1)) drawV(mapX(value))
+      for (const value of minorValues(viewYAxis.tickValues, view.y0, view.y1)) drawH(mapY(value))
+      context.strokeStyle = '#e7edf1'
+      for (const tick of viewXAxis.tickValues.filter((tick) => tick >= view.x0 && tick <= view.x1)) drawV(mapX(tick))
+      for (const tick of viewYAxis.tickValues.filter((tick) => tick >= view.y0 && tick <= view.y1)) drawH(mapY(tick))
     }
 
     context.strokeStyle = '#b8c5cf'
@@ -220,21 +229,40 @@ export function PatternsFocusedView({
 
     context.fillStyle = '#6b7b89'
     context.font = canvasFont(AXIS_TICK_FONT_SIZE)
-    context.textAlign = 'center'
-    context.textBaseline = 'top'
-    for (const tick of viewXAxis.tickValues.filter((tick) => tick >= view.x0 && tick <= view.x1)) context.fillText(formatAxisValue(xDefinition, tick), mapX(tick), bottom + 6)
-    context.textAlign = 'center'
+
+    // x tick labels: flat under histogram bars, angled (end anchored at the tick) otherwise
+    const xTickValues = viewXAxis.tickValues.filter((tick) => tick >= view.x0 && tick <= view.x1)
+    context.save()
+    if (histogramMode) {
+      context.textAlign = 'center'
+      context.textBaseline = 'top'
+      for (const tick of xTickValues) context.fillText(formatAxisValue(xDefinition, tick), mapX(tick), bottom + 6)
+    } else {
+      context.textAlign = 'right'
+      context.textBaseline = 'middle'
+      for (const tick of xTickValues) {
+        context.save()
+        context.translate(mapX(tick) + 4, bottom + 10)
+        context.rotate(-X_LABEL_ANGLE)
+        context.fillText(formatAxisValue(xDefinition, tick), 0, 0)
+        context.restore()
+      }
+    }
+    context.restore()
+
+    // y tick labels: right-aligned, ending just left of the axis
+    context.save()
+    context.textAlign = 'right'
     context.textBaseline = 'middle'
-    const yDisplayTicks = histogramMode
-      ? Array.from({ length: 5 }, (_, i) => Math.round((Math.max(1, histogram?.maxCount ?? 1) * i) / 4))
-      : viewYAxis.tickValues.filter((tick) => tick >= view.y0 && tick <= view.y1)
+    const yDisplayTicks = histogramMode ? countAxis.ticks : viewYAxis.tickValues.filter((tick) => tick >= view.y0 && tick <= view.y1)
     for (const tick of yDisplayTicks) context.fillText(histogramMode ? Math.round(tick).toLocaleString() : formatAxisValue(yDefinition, tick), left - 7, mapY(tick))
+    context.restore()
 
     context.fillStyle = '#425564'
     context.font = canvasFont(AXIS_TITLE_FONT_SIZE, 600)
     context.textAlign = 'center'
     context.textBaseline = 'top'
-    context.fillText(`${xDefinition.label} (${xDefinition.unit})`, left + width / 2, bottom + 26)
+    context.fillText(`${xDefinition.label} (${xDefinition.unit})`, left + width / 2, bottom + marginBottom - 20)
     context.save()
     context.translate(14, top + height / 2)
     context.rotate(-Math.PI / 2)
@@ -257,17 +285,17 @@ export function PatternsFocusedView({
         const x1 = mapX(range.upper)
         const bw = Math.max(1, x1 - x0 - 1)
         if (count > 0) {
-          const h = (count / maxCount) * height
+          const h = (count / countAxis.max) * height
           context.fillStyle = color(Math.max(0.16, Math.sqrt(count / maxCount)))
           context.fillRect(x0 + 0.5, bottom - h, bw, h)
         }
         if (selected > 0) {
-          const h = (selected / maxCount) * height
+          const h = (selected / countAxis.max) * height
           context.fillStyle = 'rgba(199, 81, 42, 0.88)'
           context.fillRect(x0 + 0.5, bottom - h, bw, h)
         }
         context.strokeStyle = 'rgba(255,255,255,0.8)'
-        context.strokeRect(x0 + 0.5, bottom - ((count / maxCount) * height), bw, (count / maxCount) * height)
+        context.strokeRect(x0 + 0.5, bottom - ((count / countAxis.max) * height), bw, (count / countAxis.max) * height)
       }
     } else if (display === 'standard') {
       const hasSelection = selectedIndexes.length > 0
@@ -344,7 +372,7 @@ export function PatternsFocusedView({
       context.strokeStyle = '#1f5d87'; context.lineWidth = 1; context.strokeRect(x + 0.5, y + 0.5, w, h)
     }
     context.restore()
-  }, [brush, color, colorScale, data, densityMode, display, geometry, histogram, histogramMode, maxDensity, selectedBins, selectedIndexes, view.x0, view.x1, view.y0, view.y1, viewPair, viewXAxis, viewYAxis, viewport.height, viewport.width, xColumn, xDefinition, yColumn, yDefinition])
+  }, [brush, color, colorScale, countAxis, data, densityMode, display, geometry, histogram, histogramMode, maxDensity, selectedBins, selectedIndexes, view.x0, view.x1, view.y0, view.y1, viewPair, viewXAxis, viewYAxis, viewport.height, viewport.width, xColumn, xDefinition, yColumn, yDefinition])
 
   function pointInPlot(pixelX: number, pixelY: number): boolean { return pixelX >= geometry.left && pixelX <= geometry.right && pixelY >= geometry.top && pixelY <= geometry.bottom }
 
@@ -463,6 +491,7 @@ export function PatternsFocusedView({
   }
 
   function handleWheel(event: React.WheelEvent<HTMLCanvasElement>) {
+    event.preventDefault()
     const canvas = canvasRef.current; if (!canvas) return
     const rect = canvas.getBoundingClientRect(); const pixelX = event.clientX - rect.left; const pixelY = event.clientY - rect.top
     if (!pointInPlot(pixelX, pixelY)) return
@@ -572,5 +601,3 @@ function standardValidCountMemo(data: SessionAttributeData, xColumn: { values: F
   }
   return count
 }
-
-

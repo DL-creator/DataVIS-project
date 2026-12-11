@@ -199,8 +199,9 @@ export function PatternsPage({ options, records, articleOutDegree, articleOutLin
   const matrixSize = useMemo(() => {
     const count = Math.max(1, attributes.length)
     const panelCount = focusedPair ? 1 : (splitView ? 2 : 1)
+    const hasTitle = focusedPair ? focusedOutcome !== null : splitView
     const widthBudget = Math.max(240, (matrixViewport.width - 16 - (panelCount - 1) * SPLIT_GAP) / panelCount)
-    const heightBudget = Math.max(220, matrixViewport.height - 16 - (splitView && !focusedPair ? SPLIT_TITLE_HEIGHT : 0))
+    const heightBudget = Math.max(220, matrixViewport.height - 16 - (hasTitle ? SPLIT_TITLE_HEIGHT : 0))
     const cell = Math.floor(Math.max(36, Math.min((widthBudget - MATRIX_OUTER_WIDTH) / count, (heightBudget - MATRIX_OUTER_HEIGHT) / count)))
     return { width: MATRIX_OUTER_WIDTH + cell * count, height: MATRIX_OUTER_HEIGHT + cell * count, cell }
   }, [attributes.length, matrixViewport.height, matrixViewport.width, splitView, focusedPair])
