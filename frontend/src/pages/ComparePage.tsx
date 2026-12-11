@@ -611,7 +611,7 @@ export function ComparePage({
             </div>
             <div className="compare-details-actions">
               <label className="compare-inline-param compare-inline-param-compact">
-                <span>Min/group</span>
+                <span>Min. amount of sessions</span>
                 <input type="number" min={1} max={500} value={pairMinSupport} onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n)) setPairMinSupport(Math.max(1, Math.min(500, Math.round(n)))) }} />
               </label>
               <label className="compare-toggle compare-toggle-inline"><input type="checkbox" checked={pairRequireBoth} onChange={(e) => setPairRequireBoth(e.target.checked)} /><span>Require both</span></label>

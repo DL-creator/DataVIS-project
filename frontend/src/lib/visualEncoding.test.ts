@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { interpolateBlues, interpolateViridis } from 'd3'
 import {
   COMPLETION_RATE_DOMAIN,
   contrastRatio,
@@ -19,12 +20,46 @@ import {
   nodeColorLegend,
   normalizeRatio,
   parseRgbColor,
+  perceptuallyUniformColorInterpolator,
   readStoredNodeColorPalette,
   readableNodeLabelColors,
   relativeLuminance,
   sampleNodeColors,
   storeNodeColorPalette,
 } from './visualEncoding.js'
+
+function labColor(color: string): [number, number, number] {
+  const rgb = parseRgbColor(color)!
+  const linearize = (channel: number) => {
+    const normalized = channel / 255
+    return normalized <= 0.04045
+      ? normalized / 12.92
+      : ((normalized + 0.055) / 1.055) ** 2.4
+  }
+  const x = (linearize(rgb.r) * 0.4124564 + linearize(rgb.g) * 0.3575761 + linearize(rgb.b) * 0.1804375) / 0.95047
+  const y = linearize(rgb.r) * 0.2126729 + linearize(rgb.g) * 0.7151522 + linearize(rgb.b) * 0.072175
+  const z = (linearize(rgb.r) * 0.0193339 + linearize(rgb.g) * 0.119192 + linearize(rgb.b) * 0.9503041) / 1.08883
+  const transform = (value: number) => value > 0.008856 ? Math.cbrt(value) : 7.787 * value + 16 / 116
+  const fx = transform(x)
+  const fy = transform(y)
+  const fz = transform(z)
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)]
+}
+
+function labDistance(first: string, second: string): number {
+  const a = labColor(first)
+  const b = labColor(second)
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+}
+
+function assertEvenPerceptualSteps(colors: readonly string[], label: string): void {
+  const distances = colors.slice(1).map((color, index) => labDistance(colors[index], color))
+  const ratio = Math.max(...distances) / Math.min(...distances)
+  assert.ok(
+    ratio < 1.6,
+    `${label} adjacent CIELAB distances should be near-even; max/min ratio was ${ratio.toFixed(2)}`,
+  )
+}
 
 test('square-root mapping spreads skewed low frequencies more than linear', () => {
   const maximum = 168
@@ -180,6 +215,27 @@ test('both palettes map low values to light colors and high values to dark color
     const luminance = luminanceSeries(samples.map((sample) => sample.color))
     assert.ok(isMonotonic(luminance, 'decreasing'), `${palette} should darken as value increases`)
     assert.ok(luminance[0] - luminance[luminance.length - 1] > 0.2, `${palette} should have visible luminance range`)
+  }
+})
+
+test('palette interpolation spaces colors evenly in CIELAB', () => {
+  for (const [name, palette] of [
+    ['Blues', interpolateBlues],
+    ['Viridis', interpolateViridis],
+  ] as const) {
+    const uniform = perceptuallyUniformColorInterpolator(palette)
+    const colors = Array.from({ length: 9 }, (_, index) => uniform(index / 8))
+    assertEvenPerceptualSteps(colors, name)
+    assert.equal(uniform(-1), palette(0))
+    assert.equal(uniform(2), palette(1))
+    assert.throws(() => uniform(Number.NaN), RangeError)
+  }
+
+  for (const palette of ['blues', 'viridis'] as const) {
+    const colors = Array.from({ length: 9 }, (_, index) => (
+      nodeColorFromFraction(palette, index / 8)
+    ))
+    assertEvenPerceptualSteps(colors, `Node ${palette}`)
   }
 })
 

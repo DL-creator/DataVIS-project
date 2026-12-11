@@ -823,7 +823,7 @@ def build_app_data(
             'excessMax': max(excess_values, default=0),
         },
         'metricDefinitions': {
-            'initialDistance': 'Directed shortest-path distance from the recorded start to the recorded target. This is a lower bound, not a reconstructed route.',
+            'initialDistance': 'Directed shortest-path distance from the recorded start to the recorded target. This is a lower bound.',
             'excessSteps': 'Effective route length minus one minus initial shortest-path distance. Defined only for finished sessions with a reachable target and a valid replay. Missing values are not zero.',
             'currentDistance': 'Directed shortest distance from the final effective article to the explicit target. Defined only for unfinished sessions with a known reachable target.',
             'progress': 'Initial distance minus current distance. Defined only when both distances are available.',
@@ -839,7 +839,7 @@ def build_app_data(
             'articleOutLinks': 'Distinct directed hyperlink destinations from links.tsv, expressed as their URL-encoded article identifiers. Null means the source is not present in articles.tsv; an empty list means no outgoing links.',
             'articleCategories': 'Hierarchical categories from categories.tsv. An empty list means the dataset lists no category; null means the identifier is not in articles.tsv.',
             'articleTextWordCount': 'Whitespace-delimited tokens in the corresponding bundled plaintext article file, excluding the #copyright marker. Rough snapshot text-volume proxy.',
-            'firstClickHubQuality': 'Operational definition: out-degree of first chosen article divided by maximum out-degree among start article outgoing neighbours. Missing when undefined. Not claimed to reproduce a published metric.',
+            'firstClickHubQuality': 'Operational definition: out-degree of first chosen article divided by maximum out-degree among start article outgoing neighbours. Missing when undefined.',
             'firstClickOutDegreeChange': 'Out-degree of first chosen article minus out-degree of start article (connectivity change).',
             'progressMakingClickShare': 'Share of forward/revisit clicks that reduce remaining shortest-path distance to target; denominator includes only forward/revisit clicks with known before/after distances.',
             'stepOpportunityShares': 'Aligned with raw actions. For each forward/revisit action, the share of outgoing hyperlinks at the article where the decision was made whose directed distance to the target is smaller than that article\'s remaining distance. Back clicks, the starting article, unreachable targets, and articles without outgoing links are null. Unreachable neighbours remain in the denominator but are never progress-making.',
