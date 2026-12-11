@@ -295,6 +295,7 @@ export function ExploreStepDiagram({
   const [showMinimap, setShowMinimap] = useState(true)
   const [showShortestRoutes, setShowShortestRoutes] = useState(false)
   const [showShortestRouteFromHere, setShowShortestRouteFromHere] = useState(false)
+  const [showFinalNodesOnly, setShowFinalNodesOnly] = useState(false)
   const [panelHoveredDestinationId, setPanelHoveredDestinationId] = useState<string | null>(null)
   const [colorMode, setColorMode] = useState<NodeColorMode>('frequency')
   const [colorPalette, setColorPalette] = useState<NodeColorPalette>(() => (
@@ -320,6 +321,11 @@ export function ExploreStepDiagram({
     )),
     [linkGraph, distances],
   )
+
+  const finalNodeKeys = useMemo(() => {
+    const nodesWithOutgoing = new Set(data.links.map((link) => link.fromKey))
+    return new Set(data.nodes.filter((node) => !nodesWithOutgoing.has(node.key)).map((node) => node.key))
+  }, [data.links, data.nodes])
 
   const maxNodeSessions = Math.max(1, ...data.nodes.map((node) => node.sessionCount))
   const maxLinkSessions = Math.max(1, ...data.links.map((link) => link.sessionCount))
@@ -994,6 +1000,9 @@ export function ExploreStepDiagram({
     if (focusedArticleId !== null) {
       return node.articleId === focusedArticleId
     }
+    if (showFinalNodesOnly) {
+      return finalNodeKeys.has(node.key)
+    }
     return true
   }
 
@@ -1015,6 +1024,9 @@ export function ExploreStepDiagram({
     }
     if (focusedArticleId !== null) {
       return link.fromArticleId === focusedArticleId || link.toArticleId === focusedArticleId
+    }
+    if (showFinalNodesOnly) {
+      return finalNodeKeys.has(link.fromKey) || finalNodeKeys.has(link.toKey)
     }
     return true
   }
@@ -1262,6 +1274,16 @@ export function ExploreStepDiagram({
           title="Highlight all theoretical shortest routes between the selected start and target articles, using the original Wikipedia hyperlink graph"
         >
           {showShortestRoutes ? 'Hide shortest routes' : 'Show shortest routes'}
+        </button>
+
+        <button
+          type="button"
+          className={showFinalNodesOnly ? 'secondary-button is-active' : 'secondary-button'}
+          aria-pressed={showFinalNodesOnly}
+          onClick={() => setShowFinalNodesOnly((current) => !current)}
+          title="Dim non-final nodes and highlight final nodes on the minimap"
+        >
+          {showFinalNodesOnly ? 'Hide final nodes' : 'Final nodes'}
         </button>
 
         <div className="tb-group">
@@ -1790,6 +1812,12 @@ export function ExploreStepDiagram({
               onPointerUp={handleMinimapPointerUp}
               onPointerCancel={handleMinimapPointerUp}
             >
+              <defs>
+                <pattern id="minimap-final-stripes" patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(45)">
+                  <rect width="4" height="4" fill="#e6eaee" />
+                  <line x1="0" y1="0" x2="0" y2="4" stroke="#6f6a86" strokeWidth="2" />
+                </pattern>
+              </defs>
               {data.nodes.map((node) => {
                 const position = layout.positions.get(node.key)
                 if (!position) {
@@ -1798,7 +1826,7 @@ export function ExploreStepDiagram({
                 return (
                   <rect
                     key={node.key}
-                    className={`step-minimap-node${node.step === 0 && node.articleId === startId ? ' is-start' : ''}${node.articleId === targetId ? ' is-target' : ''}`}
+                    className={`step-minimap-node${node.step === 0 && node.articleId === startId ? ' is-start' : ''}${node.articleId === targetId ? ' is-target' : ''}${showFinalNodesOnly && finalNodeKeys.has(node.key) && !(node.step === 0 && node.articleId === startId) && node.articleId !== targetId ? ' is-final' : ''}`}
                     x={position.x * minimap.scale}
                     y={position.y * minimap.scale}
                     width={Math.max(1.5, position.width * minimap.scale)}
@@ -2019,6 +2047,20 @@ export function ExploreStepDiagram({
             ) : null}
             <span><LegendRoleIcon role="start" /> Start</span>
             <span><LegendRoleIcon role="target" /> Target</span>
+            {showFinalNodesOnly ? (
+              <span>
+                <svg width={14} height={14} viewBox="0 0 14 14" aria-hidden="true" style={{ verticalAlign: 'middle' }}>
+                  <defs>
+                    <pattern id="legend-final-stripes" patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(45)">
+                      <rect width="4" height="4" fill="#eef2f5" />
+                      <line x1="0" y1="0" x2="0" y2="4" stroke="#6f6a86" strokeWidth="2" />
+                    </pattern>
+                  </defs>
+                  <rect x="1" y="1" width="12" height="12" rx="2" fill="url(#legend-final-stripes)" stroke="#8a94a0" />
+                </svg>
+                {' '}Final node (no outgoing transitions)
+              </span>
+            ) : null}
           </div>
           <div className="legend-row" style={{ display: 'contents' }}>
             <span className="legend-edge-scale" aria-label="Continuous edge thickness by distinct sessions">

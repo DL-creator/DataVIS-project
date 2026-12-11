@@ -76,6 +76,7 @@ class AppDataTests(unittest.TestCase):
         self.assertEqual(session['rawStepDistances'], [1, 0, 1, 0])
         self.assertEqual(session['pathDistances'], [1, 0])
         self.assertEqual(session['effectiveRevisitFlags'], '00')
+        self.assertEqual(session['stepOpportunityShares'], [None, 0.5, None, 0.5])
 
     def test_forward_actions_keep_compact_article_ids(self) -> None:
         session = next(

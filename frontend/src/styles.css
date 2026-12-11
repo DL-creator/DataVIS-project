@@ -2848,7 +2848,14 @@ summary:focus-visible {
 }
 
 .step-minimap-node.is-target {
-  fill: #a4431f;
+  fill: #D95F02;
+}
+
+.step-minimap-node.is-final {
+  fill: url(#minimap-final-stripes);
+  opacity: 1;
+  stroke: #6f6a86;
+  stroke-width: 0.4;
 }
 
 .step-minimap-viewport {

@@ -46,6 +46,7 @@ const EMPTY_SELECTION: SelectionState = {
   stepIndex: null,
   selectedOccurrences: [],
   inspectedRouteSessionId: null,
+  compareExploreContext: null,
 }
 
 export default function App() {
@@ -216,7 +217,7 @@ export default function App() {
   function openPairInExplore(
     startId: number,
     targetId: number,
-    compareContext: CompareExploreContext | null = null,
+    compareContext?: CompareExploreContext | null,
   ) {
     setSelection((previous) => ({
       ...previous,
@@ -226,7 +227,7 @@ export default function App() {
       comparisonSessionId: null,
       focusedArticleId: null,
       stepIndex: null,
-      compareExploreContext: compareContext,
+      compareExploreContext: compareContext ?? null,
     }))
     navigate('explore')
   }

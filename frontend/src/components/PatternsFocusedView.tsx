@@ -183,30 +183,29 @@ export function PatternsFocusedView({
         context.lineTo(right, y)
         context.stroke()
       }
-    } else if (display !== 'standard') {
-      // Binned gridlines: align with actual bin boundaries
-      const xBinMin = Math.max(0, Math.ceil((view.x0 - viewXAxis.min) / viewXAxis.binWidth))
-      const xBinMax = Math.min(viewXAxis.binCount, Math.floor((view.x1 - viewXAxis.min) / viewXAxis.binWidth))
-      for (let i = xBinMin; i <= xBinMax; i += 1) {
-        const binLower = viewXAxis.min + i * viewXAxis.binWidth
-        const x = mapX(binLower)
-        context.beginPath()
-        context.moveTo(x, top)
-        context.lineTo(x, bottom)
-        context.stroke()
-      }
-      const yBinMode = display === 'histogram' ? 'full' : 'binned'
-      const yBinMin = yBinMode === 'full' ? 0 : Math.max(0, Math.ceil((view.y0 - viewYAxis.min) / viewYAxis.binWidth))
-      const yBinMax = yBinMode === 'full' ? viewYAxis.binCount : Math.min(viewYAxis.binCount, Math.floor((view.y1 - viewYAxis.min) / viewYAxis.binWidth))
-      for (let i = yBinMin; i <= yBinMax; i += 1) {
-        const binLower = viewYAxis.min + i * viewYAxis.binWidth
-        const y = mapY(binLower)
-        context.beginPath()
-        context.moveTo(left, y)
-        context.lineTo(right, y)
-        context.stroke()
-      }
-    } else {
+      } else if (display !== 'standard') {
+        // Binned gridlines: align with actual bin boundaries
+        const xBinMin = Math.max(0, Math.ceil((view.x0 - viewXAxis.min) / viewXAxis.binWidth))
+        const xBinMax = Math.min(viewXAxis.binCount, Math.floor((view.x1 - viewXAxis.min) / viewXAxis.binWidth))
+        for (let i = xBinMin; i <= xBinMax; i += 1) {
+          const binLower = viewXAxis.min + i * viewXAxis.binWidth
+          const x = mapX(binLower)
+          context.beginPath()
+          context.moveTo(x, top)
+          context.lineTo(x, bottom)
+          context.stroke()
+        }
+        const yBinMin = Math.max(0, Math.ceil((view.y0 - viewYAxis.min) / viewYAxis.binWidth))
+        const yBinMax = Math.min(viewYAxis.binCount, Math.floor((view.y1 - viewYAxis.min) / viewYAxis.binWidth))
+        for (let i = yBinMin; i <= yBinMax; i += 1) {
+          const binLower = viewYAxis.min + i * viewYAxis.binWidth
+          const y = mapY(binLower)
+          context.beginPath()
+          context.moveTo(left, y)
+          context.lineTo(right, y)
+          context.stroke()
+        }
+      } else {
       // Point-based gridlines: align with axis ticks
       const xTicks = viewXAxis.tickValues.filter((tick) => tick >= view.x0 && tick <= view.x1)
       const yTicks = histogramMode

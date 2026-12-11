@@ -3,7 +3,6 @@ import { ExploreFilterPanel } from '../components/ExploreFilterPanel'
 import type { FilterPanelNote } from '../components/ExploreFilterPanel'
 import { ExploreStepDiagram } from '../components/ExploreStepDiagram'
 import { ExploreSessionComparison } from '../components/ExploreSessionComparison'
-import { PairSelector } from '../components/PairSelector'
 import { buildNavigationStepData, shortestRouteInfo } from '../lib/navigationGraph'
 import { buildLinkGraph, buildShortestPathSubgraph } from '../lib/shortestPath'
 import { observedArticleOptions, formatPairKey } from '../lib/articlePairs'
@@ -125,7 +124,6 @@ export function ExplorePage({
       setSelectedOccurrences(storedExploreState.selectedOccurrences)
       setInspectedRouteSessionId(storedExploreState.inspectedRouteSessionId)
       onChangeFilters(storedExploreState.filters)
-      setCompareScope(storedExploreState.compareScope)
     }
     setStateRestored(true)
   }, [])
@@ -137,9 +135,8 @@ export function ExplorePage({
       controlsOpen,
       selectedOccurrences,
       inspectedRouteSessionId,
-      compareScope,
     })
-  }, [stateRestored, filters, controlsOpen, selectedOccurrences, inspectedRouteSessionId, compareScope])
+  }, [stateRestored, filters, controlsOpen, selectedOccurrences, inspectedRouteSessionId])
 
   const hasEnoughSessions = filtered.length >= minSupport
   const routeInfo = useMemo(

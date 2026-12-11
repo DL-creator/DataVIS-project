@@ -41,6 +41,7 @@ import { articleLabel } from '../lib/sessionRecords'
 import { formatFixed } from '../lib/sessionAttributes'
 import type {
   ArticleOption,
+  CompareExploreContext,
   CompareSelectionTransfer,
   SessionRecord,
 } from '../types'
@@ -54,7 +55,7 @@ interface ComparePageProps {
   initialDistances: number[]
   selectionTransfer: CompareSelectionTransfer | null
   onSelectionTransferConsumed: () => void
-  onOpenPairInExplore: (startId: number, targetId: number, compareContext?: { groupA: { preset: string; threshold: number; hubMin?: number; hubMax?: number; patternSessionIds?: string[]; patternLabel?: string }; groupB: { preset: string; threshold: number; hubMin?: number; hubMax?: number; patternSessionIds?: string[]; patternLabel?: string }; excludeOverlap?: boolean }) => void
+  onOpenPairInExplore: (startId: number, targetId: number, compareContext?: CompareExploreContext | null) => void
 }
 
 const DEFAULT_GROUP_A: CompareGroupDefinition = createGroupDefinition('firstClickHigher')
@@ -634,7 +635,17 @@ export function ComparePage({
                         <td>{row.bCount.toLocaleString()}</td>
                         <td>{formatPercent(row.aCompletion)}</td>
                         <td>{formatPercent(row.bCompletion)}</td>
-                        <td>                      <button type="button" className="link-button" onClick={() => onOpenPairInExplore(row.start, row.target, { groupA: { preset: groupA.preset, threshold: groupA.threshold, hubMin: groupA.hubMin, hubMax: groupA.hubMax, patternSessionIds: groupA.patternSessionIds, patternLabel: groupA.patternLabel }, groupB: { preset: groupB.preset, threshold: groupB.threshold, hubMin: groupB.hubMin, hubMax: groupB.hubMax, patternSessionIds: groupB.patternSessionIds, patternLabel: groupB.patternLabel }, excludeOverlap: excludeOverlap })}>Explore</button></td>
+                        <td>
+                          <button
+                            type="button"
+                            className="link-button"
+                            onClick={() => onOpenPairInExplore(row.start, row.target, {
+                              groupA: { preset: groupA.preset, threshold: groupA.threshold, hubMin: groupA.hubMin, hubMax: groupA.hubMax, patternSessionIds: groupA.patternSessionIds ?? undefined, patternLabel: groupA.patternLabel ?? undefined },
+                              groupB: { preset: groupB.preset, threshold: groupB.threshold, hubMin: groupB.hubMin, hubMax: groupB.hubMax, patternSessionIds: groupB.patternSessionIds ?? undefined, patternLabel: groupB.patternLabel ?? undefined },
+                              excludeOverlap,
+                            })}
+                          >Explore</button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>

@@ -250,7 +250,6 @@ export function PatternsPage({ options, records, articleOutDegree, articleOutLin
     </>
   )
   const outcomeLabel = outcome === 'all' ? 'All sessions' : outcome === 'finished' ? 'Finished' : 'Unfinished'
-  const selectedMissingByAttribute = attributes.map((key) => { const definition = SESSION_ATTRIBUTE_BY_KEY[key]; let missing = 0; for (const id of selectedIds) { const record = recordsById.get(id); if (record && definition.getValue(record) === null) missing += 1 } return { key, missing, shortLabel: definition.shortLabel } }).filter((entry) => entry.missing > 0)
   const activeFilterLabels: string[] = [splitView ? 'Finished vs unfinished' : outcomeLabel]
   if (distanceMin !== null || distanceMax !== null) {
     activeFilterLabels.push(distanceMin !== null && distanceMax !== null ? `Distance ${distanceMin}–${distanceMax}` : distanceMin !== null ? `Distance ≥ ${distanceMin}` : `Distance ≤ ${distanceMax}`)

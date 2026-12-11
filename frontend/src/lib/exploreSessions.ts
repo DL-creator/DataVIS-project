@@ -1,11 +1,13 @@
 import type {
   ActionKind,
+  CompareExploreContext,
+  CompareExploreGroup,
+  ExploreFilters,
   PairCount,
   PairSummary,
   SessionRecord,
   ShortestRouteReference,
   SequenceGroup,
-  ExploreFilters,
 } from '../types.js'
 import { formatPairKey } from './articlePairs.js'
 import { actionKindFromCode, parseArticleIds } from './sessionRecords.js'
@@ -215,18 +217,14 @@ export function matchesExploreGroup(
     case 'lowEffort':
       return (Math.max(0, record.rawLength - 1)) < group.threshold
     case 'patternsSelection':
-      return group.patternSessionIds !== null
+      return group.patternSessionIds != null
         && group.patternSessionIds.includes(record.id)
     case 'patternsComplement':
-      return group.patternSessionIds !== null
+      return group.patternSessionIds != null
         && !group.patternSessionIds.includes(record.id)
     default:
       return false
   }
-}
-
-function actionCount(record: SessionRecord): number {
-  return Math.max(0, record.rawLength - 1)
 }
 
 export function filterSessionRecordsByCompareGroups(

@@ -395,9 +395,7 @@ export interface AttributeAxis {
   tickValues: number[]
 }
 
-function clampToRange(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value))
-}
+
 
 function buildTicks(min: number, max: number, integer: boolean, binWidth: number): number[] {
   const span = max - min
